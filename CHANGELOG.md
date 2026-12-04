@@ -18,9 +18,9 @@ exported symbol is added, removed or changed, and the five migrated documents ar
 - `Makefile`: `fmt-check`, `vet`, `test` (default lane, 30 s per-binary cap), `test-race`, `soak`,
   `build` (into a scratch dir), `check`.
 - `.github/workflows/gates.yml`: `pull_request` on `development`, `main` and `wave/**`; jobs
-  `gofmt, vet, build`, `full test suite (linux)` and `david acceptance gate` (PR into `development`
-  only, deliberately not a required context). The `-race` suite is not in the workflow: see the
-  limits below.
+  `gofmt, vet, build`, `full test suite (linux)`, `race suite (linux)` (not a required context, see
+  Changed below) and `david acceptance gate` (PR into `development` only, deliberately not a required
+  context).
 - `REV1` (review item): the decision that `AGENTS.md` is owner-frozen.
 - Branch protection on `main` and `development`: required contexts `gofmt, vet, build` and
   `full test suite (linux)`, strict (the branch must be up to date), 0 approving reviews, no force
@@ -44,6 +44,16 @@ exported symbol is added, removed or changed, and the five migrated documents ar
   `docs/supporting/DOC6-usage-and-operations.md`, with one stale `polymarket.New` snippet corrected;
   the three dead links in the old documentation table (`docs/authentication.md`, `docs/ctf.md`,
   `docs/migrating.md` — none of them exists) are gone with it.
+- Tests are split into a default lane and an **acceptance lane** (card GEC-TESTLANE1). The two
+  wall-clock proofs — `TestReconnectLatencyAfterStableDrop` with its `latencyDropServer`, and the
+  pacing tests behind `assertGaps` (`TestSubscribeManyPacing`, `TestReconnectReplayPacedAndConnID`,
+  `TestReplayDoesNotBlockReading`, `TestNoDoubleSendDuringReplay`) — moved intact, thresholds and
+  sample counts unchanged, into `pkg/websocket/reconnect_latency_acceptance_test.go` and
+  `pkg/hyperliquid/subscribe_pacing_acceptance_test.go` under `//go:build acceptance`. `make
+  acceptance` runs them (`-p 1`, 300 s per binary) as a local lane, never a CI gate; the default lane
+  no longer asserts a wall clock. With the timing assertions out of its way, `race suite (linux)`
+  (`make test-race`) is back in `gates.yml` as a job that is **not** a required context, and the
+  branch-protection contexts keep their names.
 
 ### Measured (2026-12-04, `8cc7a9b`, 8-core host, `GOMAXPROCS=2`, `-p 2`, nothing else running)
 
@@ -65,22 +75,25 @@ exported symbol is added, removed or changed, and the five migrated documents ar
 
 - The `R#`/`F#`/`S#` requirement corpus (card GEC-DAVID1). The model is empty on purpose: inventing
   requirements to fill it would be a second, false record of what the code does.
-- Moving the two wall-clock-asserting test files to the acceptance lane (card GEC-TESTLANE1).
 - Reconciling the status claims that used to live in `AGENTS.md` — Aster, live verification, the HL
   batch cap, consumer pins (card GEC-STATE1).
 
 ### Known limits at cut
 
 - CI first ran on PR #1 (`8448dff`, run `47335972241`, linux) and is green; everything before that
-  commit was never proven on a runner. `make test-race` was not part of it (see the limit below).
+  commit was never proven on a runner. That first run had no `-race` job; `race suite (linux)` was
+  added by GEC-TESTLANE1 and is not a required context.
 - The `david acceptance gate` job has only run against an empty requirement corpus: `validate` and
   `check` pass, but `david gate --phase` has never executed because it runs only for `wave/*` PRs.
 - `make soak` was added but not executed during this change: the soak files were only read and
   classified, so the target itself is unproven.
-- The `-race` lane is local only. It is red intermittently (1 failure, 2 passes at one commit), which
-  is a test defect, not a product defect: two files assert wall-clock latencies inside the default
-  lane. Card GEC-TESTLANE1 owns it, and no gate was weakened to hide it — the CI workflow simply does
-  not run that lane until the fix lands.
+- The `-race` lane is now `race suite (linux)` in CI, but local numbers are all that exist for it so
+  far: `make test-race` was green in 122 s after `go clean -cache` (38 s warm) on the laptop, 18
+  packages, and it has not yet run on a runner. It is not a required context, so a red race job does
+  not block a merge — a human has to read it. The intermittent red it had before came from two files
+  asserting wall-clock latencies in the default lane; those measurements are now tagged `acceptance`
+  and the race job does not compile them, but "it cannot flake any more" is a claim only a run
+  history can prove.
 - The workflow's `workflow_dispatch` path, `make soak` on a runner and the david phase gate are still
   unproven. `actionlint` did run inside the `gofmt, vet, build` job on the first green run.
 
