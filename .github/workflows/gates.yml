@@ -106,9 +106,12 @@ jobs:
         with:
           fetch-depth: 1
 
+      # david v1.2.0 itself needs Go >= 1.26 (its go.mod), while this module
+      # stays on 1.25.3. The step is only installing the binary: nothing here
+      # compiles the repository, so the two toolchains are deliberately apart.
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: "1.26"
           cache: false
 
       # The released gate, pinned: this repository consumes david, it does not
