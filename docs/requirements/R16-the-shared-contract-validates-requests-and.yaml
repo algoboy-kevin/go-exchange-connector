@@ -1,0 +1,48 @@
+id: R16
+title: "The shared contract validates requests and exposes optional capabilities"
+statement: "The venue-neutral contract rejects malformed order and cancel requests before any adapter call, enforces batch limits, keeps per-item rejections as results, and discovers optional capabilities by type assertion rather than a required method."
+rationale: "Three consumers switch venues behind this surface; a malformed request must be a local error, never a venue round trip."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F3]
+needs: []
+blocked: false
+criteria:
+  - id: R16.1
+    text: "a malformed order request is rejected as ErrInvalid"
+    state: passed
+    evidence: '"if !errors.Is(err, ErrInvalid) {" -- pkg/contract/contract_test.go:39'
+    evidence_level: unit
+  - id: R16.2
+    text: "a cancel without an order id or client id is rejected"
+    state: passed
+    evidence: '"if err := (CancelRequest{Symbol: "BTC"}).Validate(); !errors.Is(err, ErrInvalid) {" -- pkg/contract/contract_test.go:52'
+    evidence_level: unit
+  - id: R16.3
+    text: "an over-limit batch is rejected and an at-limit batch accepted"
+    state: passed
+    evidence: '"if err := CheckBatch(6, 5); !errors.Is(err, ErrInvalid) {" -- pkg/contract/contract_test.go:64'
+    evidence_level: unit
+  - id: R16.4
+    text: "an optional capability is absent when the type does not implement it"
+    state: passed
+    evidence: '"if _, ok := tr.(CancelAller); ok {" -- pkg/contract/contract_test.go:92'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  `OrderRequest.Validate`, `CancelRequest.Validate` and `CheckBatch` reject
+  malformed input with `ErrInvalid`. `Trader` is the required surface;
+  `BatchLimiter`, `CancelAller`, `DeadManSwitch`, `PositionReader`,
+  `AccountReader` and `LeverageSetter` are optional and found by assertion.
+
+  ## Rationale
+
+  A venue that does not offer cancel-all must not force a stub on every adapter,
+  and callers must be able to tell "unsupported" from "not implemented".
+
+  ## Acceptance
+
+  Table tests over the validators and an interface-shape test for the optional
+  capabilities.

@@ -1,0 +1,52 @@
+id: R14
+title: "Hyperliquid info reads are rate-limited with an opt-in retry budget"
+statement: "The /info client makes one attempt by default, and with options retries 429/5xx with exponential backoff, honours Retry-After up to the cap, gives up on an over-cap hint, and paces requests with a token bucket that retries also consume."
+rationale: "Retries on the quoting path stall a market maker; the budget must be explicit and the Retry-After hint must not be ignored."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F2]
+needs: []
+blocked: false
+criteria:
+  - id: R14.1
+    text: "a default client makes exactly one request and returns the 429"
+    state: passed
+    evidence: '"if !IsRateLimited(err) || atomic.LoadInt32(n) != 1 {" -- pkg/hyperliquid/info_retry_test.go:64'
+    evidence_level: unit
+  - id: R14.2
+    text: "a retry recovers with 100 ms then 200 ms backoff"
+    state: passed
+    evidence: '"if len(fc.sleeps) != 2 || fc.sleeps[0] != 100*time.Millisecond || fc.sleeps[1] != 200*time.Millisecond {" -- pkg/hyperliquid/info_retry_test.go:83'
+    evidence_level: unit
+  - id: R14.3
+    text: "a Retry-After hint replaces the computed backoff"
+    state: passed
+    evidence: '"if len(fc.sleeps) != 1 || fc.sleeps[0] != 2*time.Second {" -- pkg/hyperliquid/info_retry_test.go:115'
+    evidence_level: unit
+  - id: R14.4
+    text: "a Retry-After beyond the cap fails immediately"
+    state: passed
+    evidence: '"if !IsRateLimited(err) || atomic.LoadInt32(n) != 1 || len(fc.sleeps) != 0 {" -- pkg/hyperliquid/info_retry_test.go:126'
+    evidence_level: unit
+  - id: R14.5
+    text: "the token bucket paces requests after the burst"
+    state: passed
+    evidence: '"if fc.sleeps[i] != want[i] {" -- pkg/hyperliquid/info_retry_test.go:247'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  `WithRetry(n, base, max)` enables retries; without it the client is
+  single-attempt. `WithRateLimit(rps, burst)` adds a token bucket. 2xx non-JSON
+  bodies and 4xx are not retried; transport errors and 5xx are.
+
+  ## Rationale
+
+  DOC2 finding 5: read retries sat on the trading path for up to ~3.5 s. Making
+  them opt-in and configurable is the fix.
+
+  ## Acceptance
+
+  Fake-clock tests pin attempt counts, sleeps, Retry-After handling and bucket
+  refill.

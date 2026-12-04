@@ -1,0 +1,49 @@
+id: R3
+title: "Polymarket CLOB streams market data and submits signed orders"
+statement: "The Polymarket CLOB client delivers price_change, book and last_trade_price frames as typed events for subscribed assets only, keeps already-read frames deliverable while a reconnect is in flight, and can submit signed limit orders and cancels."
+rationale: "A frame queued at the moment of a drop was previously discarded with no event and no counter; order entry is the write side of the same client."
+priority: must
+phase: "0.12.0"
+state: approved
+features: [F5]
+needs: []
+blocked: false
+criteria:
+  - id: R3.1
+    text: "price_change, book and last_trade_price events are delivered per subscribed asset"
+    state: passed
+    evidence: '"if gotSub != framesPerKind {" -- pkg/polymarket/market_subscribed_test.go:150'
+    evidence_level: integration
+  - id: R3.2
+    text: "frames for an explicitly unsubscribed asset stay filtered"
+    state: passed
+    evidence: '"if gotUnsub != 0 {" -- pkg/polymarket/market_subscribed_test.go:160'
+    evidence_level: integration
+  - id: R3.3
+    text: "frames already read are dispatched inside the disconnect window"
+    state: passed
+    evidence: '"if n != framesPerKind*3 {" -- pkg/polymarket/market_subscribed_test.go:166'
+    evidence_level: integration
+  - id: R3.4
+    text: "signed CLOB limit placement and cancel are proven by a repository test"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  The market websocket decodes CLOB frames into `PriceChangeEvent`,
+  `BookSnapshotEvent` and `TradeEvent`, filtered by subscribed asset id. During a
+  reconnect the just-dropped asset is pending re-subscribe and frames already
+  read from the socket must still be dispatched. The same package exposes
+  `PlaceLimitOrders` and `CancelOrders` over the signed CLOB REST API.
+
+  ## Rationale
+
+  Dropping a queued frame at the asset gate is a silent loss on the live path.
+  Order entry is shipped in `pkg/polymarket/clob.go` and exercised only by
+  `cmd/test_ws`, which DOC2 records as ungated against the live CLOB.
+
+  ## Acceptance
+
+  Market-data delivery is proven by the loopback disconnect test. Order entry has
+  no proving repository test; its criterion stays `not_run` and is not claimed.

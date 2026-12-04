@@ -1,0 +1,52 @@
+id: R9
+title: "Binance USD-M futures order entry places, batches and cancels"
+statement: "The Binance futures client places single orders and native batches, cancels single orders and batches by client id, cancels all orders for a symbol and arms a countdown cancel, rejecting over-limit batches locally."
+rationale: "Batch caps and per-item errors are venue facts; sending a 6-order batch would be refused and lose the whole placement."
+priority: must
+phase: "0.12.0"
+state: approved
+features: [F2]
+needs: []
+blocked: false
+criteria:
+  - id: R9.1
+    text: "a batch response with one order and one error decodes per item"
+    state: passed
+    evidence: '"if items[0].Order.OrderID != 111 || items[0].Order.ClientOrderID != "c1" {" -- pkg/binance/futures/orders_test.go:45'
+    evidence_level: unit
+  - id: R9.2
+    text: "a six-order batch is rejected locally with no request"
+    state: passed
+    evidence: '"if !errors.Is(err, ErrTooManyOrders) {" -- pkg/binance/futures/orders_test.go:116'
+    evidence_level: unit
+  - id: R9.3
+    text: "a cancel batch decodes a per-item unknown-order error"
+    state: passed
+    evidence: '"if !IsUnknownOrder(items[0].Err) {" -- pkg/binance/futures/orders_test.go:160'
+    evidence_level: unit
+  - id: R9.4
+    text: "cancel-all and countdown-cancel post the documented routes"
+    state: passed
+    evidence: '"if calls[1].method != http.MethodPost || calls[1].path != "/fapi/v1/countdownCancelAll" || calls[1].countdown != "30000" {" -- pkg/binance/futures/orders_test.go:237'
+    evidence_level: unit
+  - id: R9.5
+    text: "a mainnet order is accepted by the venue"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  `NewOrder`, `BatchOrders` (max 5), `CancelOrder`, `CancelBatch` (max 10),
+  `CancelAll` and `CountdownCancelAll` cover the futures order lifecycle. Batch
+  responses are item lists; a per-item error is data, not a call failure.
+
+  ## Rationale
+
+  DOC2 records testnet L2 place/cancel and WS events; mainnet signed reads work
+  but an order was rejected for insufficient margin (-2019), so no accepted
+  mainnet order exists.
+
+  ## Acceptance
+
+  httptest covers routes, parameters and per-item decoding. Mainnet acceptance
+  has no proving run and stays `not_run`.

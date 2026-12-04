@@ -1,0 +1,49 @@
+id: R7
+title: "Account-channel loss fails the connection and announces a gap event"
+statement: "When an account-bearing connection overflows its queue or drops, the connection is failed and a `HyperliquidGapEvent` is dispatched before any frame of the new generation, carrying the lost-frame count, the cause and both connection ids."
+rationale: "A missed fill cannot be superseded by a later snapshot; the consumer must be told to reconcile, and told before it sees post-reconnect fills."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F4]
+needs: []
+blocked: false
+criteria:
+  - id: R7.1
+    text: "an account queue overflow produces a gap with cause queue_overflow"
+    state: passed
+    evidence: '"if gap.Cause != connector.HyperliquidGapQueueOverflow {" -- pkg/hyperliquid/provenance_test.go:887'
+    evidence_level: integration
+  - id: R7.2
+    text: "the gap is dispatched before the first fill of the new generation"
+    state: passed
+    evidence: '"if firstGen2 >= 0 && firstGen2 < gapIdx {" -- pkg/hyperliquid/provenance_test.go:884'
+    evidence_level: integration
+  - id: R7.3
+    text: "LostFrames equals dropped + drained on the failed generation"
+    state: passed
+    evidence: '"if want := at1.FramesDropped + at1.FramesDrained; gap.LostFrames != want {" -- pkg/hyperliquid/provenance_test.go:932'
+    evidence_level: integration
+  - id: R7.4
+    text: "a plain disconnect still announces a gap with zero local loss"
+    state: passed
+    evidence: '"if gap.LostFrames != 0 {" -- pkg/hyperliquid/provenance_test.go:1071'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  Overflow on a connection carrying account channels fails that connection
+  rather than dropping one fill; the reconnect emits a synthetic gap event
+  (`FrameID` 0, monotonic `SeqID`) that says how many frames were lost and why.
+  A clean drop on an account connection emits the gap with `LostFrames: 0`,
+  because the venue may have sent fills while the socket was down.
+
+  ## Rationale
+
+  Reconciling only on `LostFrames > 0` would silently miss the disconnected
+  window; the event itself is the trigger.
+
+  ## Acceptance
+
+  Loopback flood and drop scenarios check ordering, cause, counts and the
+  `AccountChannels` flag.
