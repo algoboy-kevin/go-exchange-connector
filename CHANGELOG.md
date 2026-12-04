@@ -22,6 +22,10 @@ exported symbol is added, removed or changed, and the five migrated documents ar
   only, deliberately not a required context). The `-race` suite is not in the workflow: see the
   limits below.
 - `REV1` (review item): the decision that `AGENTS.md` is owner-frozen.
+- Branch protection on `main` and `development`: required contexts `gofmt, vet, build` and
+  `full test suite (linux)`, strict (the branch must be up to date), 0 approving reviews, no force
+  pushes, no deletions, conversation resolution required. The `david acceptance gate` job is
+  deliberately not a required context (it is skipped for PRs that do not target `development`).
 
 ### Changed
 
@@ -47,11 +51,14 @@ exported symbol is added, removed or changed, and the five migrated documents ar
   the 30 s per-binary cap.
 - 85 test files audited: 0 subprocess uses (no test compiles or runs a Go binary), 0 real venue
   hostnames, 115 `time.Sleep` sites that are settling windows or bounded polls.
+- First CI run: PR #1, run `47335972241` (linux) — `gofmt, vet, build` 19 s, `full test suite
+  (linux)` 38 s, `david acceptance gate` 19 s, all pass. The acceptance job was red in 12 s on the
+  first attempt: go-david v1.2.0 requires Go >= 1.26 while this module is on 1.25.3, so the job now
+  installs the pinned binary with its own Go 1.26 toolchain (`bcdd150`); the repository build still
+  uses `go.mod`.
 
 ### In scope not yet landed
 
-- Branch protection for `main` and `development` (card GEC-PROT1). It can only require a check that
-  already exists, and no gates run has existed yet.
 - The `R#`/`F#`/`S#` requirement corpus (card GEC-DAVID1). The model is empty on purpose: inventing
   requirements to fill it would be a second, false record of what the code does.
 - Moving the two wall-clock-asserting test files to the acceptance lane (card GEC-TESTLANE1).
@@ -60,19 +67,18 @@ exported symbol is added, removed or changed, and the five migrated documents ar
 
 ### Known limits at cut
 
-- CI has never run in this repository: `main` was 2 commits ahead of origin and no workflow existed,
-  so nothing here has been proven on a runner. The first proof is the first pushed PR, and a workflow
-  introduced by a PR reports `pending` before it reports anything.
-- The `david acceptance gate` job cannot pass for a `wave/*` branch until requirements carry a phase,
-  which depends on GEC-DAVID1.
+- CI first ran on PR #1 (`8448dff`, run `47335972241`, linux) and is green; everything before that
+  commit was never proven on a runner. `make test-race` was not part of it (see the limit below).
+- The `david acceptance gate` job has only run against an empty requirement corpus: `validate` and
+  `check` pass, but `david gate --phase` has never executed because it runs only for `wave/*` PRs.
 - `make soak` was added but not executed during this change: the soak files were only read and
   classified, so the target itself is unproven.
 - The `-race` lane is local only. It is red intermittently (1 failure, 2 passes at one commit), which
   is a test defect, not a product defect: two files assert wall-clock latencies inside the default
   lane. Card GEC-TESTLANE1 owns it, and no gate was weakened to hide it — the CI workflow simply does
   not run that lane until the fix lands.
-- The CI job list, the david acceptance job's phase parsing and `make soak` have never run on a
-  runner. Their first real evidence is the first pushed PR.
+- The workflow's `workflow_dispatch` path, `make soak` on a runner and the david phase gate are still
+  unproven. `actionlint` did run inside the `gofmt, vet, build` job on the first green run.
 
 ## [0.11.0] — 2026-11-13
 
