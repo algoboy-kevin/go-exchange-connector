@@ -12,12 +12,12 @@ criteria:
   - id: R5.1
     text: "subscriptions made before Start are deferred and nothing is sent early"
     state: passed
-    evidence: '"if v.connCount() != 0 || len(v.subscribes(-1)) != 0 {" -- pkg/hyperliquid/subscribe_test.go:421'
+    evidence: '"if v.connCount() != 0 || len(v.subscribes(-1)) != 0 {" -- pkg/hyperliquid/subscribe_test.go:467'
     evidence_level: integration
   - id: R5.2
     text: "a duplicate subscription is skipped and sends no extra frame"
     state: passed
-    evidence: '"if got := pollQuiet(100*time.Millisecond, func() int { return len(v.subscribes(-1)) }); got != before+1 {" -- pkg/hyperliquid/subscribe_test.go:470'
+    evidence: '"if got := pollQuiet(100*time.Millisecond, func() int { return len(v.subscribes(-1)) }); got != before+1 {" -- pkg/hyperliquid/subscribe_test.go:516'
     evidence_level: integration
   - id: R5.3
     text: "all recorded subscriptions are replayed on connection 2"
@@ -37,7 +37,7 @@ criteria:
   - id: R5.6
     text: "Stop cancels an in-progress replay"
     state: passed
-    evidence: '"t.Fatal("replay goroutine still running after Stop")" -- pkg/hyperliquid/subscribe_test.go:529'
+    evidence: '"t.Fatal("replay goroutine still running after Stop")" -- pkg/hyperliquid/subscribe_test.go:575'
     evidence_level: integration
 body: |
   ## Statement

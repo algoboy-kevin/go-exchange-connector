@@ -12,27 +12,27 @@ criteria:
   - id: R15.1
     text: "a sustained gap flood stays within one snapshot per interval"
     state: passed
-    evidence: '"if burstCalls > bound {" -- pkg/binance/reseed_gate_test.go:257'
+    evidence: '"if burstCalls > bound {" -- pkg/binance/reseed_gate_test.go:317'
     evidence_level: integration
   - id: R15.2
     text: "only one snapshot is in flight per book"
     state: passed
-    evidence: '"if maxInflight[symbol] > 1 {" -- pkg/binance/reseed_gate_test.go:261'
+    evidence: '"if maxInflight[symbol] > 1 {" -- pkg/binance/reseed_gate_test.go:321'
     evidence_level: integration
   - id: R15.3
     text: "the per-minute budget is shared across symbols"
     state: passed
-    evidence: '"if burst := after - initial; burst > perMin {" -- pkg/binance/reseed_gate_test.go:376'
+    evidence: '"if burst := after - initial; burst > perMin {" -- pkg/binance/reseed_gate_test.go:426'
     evidence_level: integration
   - id: R15.4
     text: "a 429 Retry-After pauses every re-seed for its duration"
     state: passed
-    evidence: '"if during != pausedAt {" -- pkg/binance/reseed_gate_test.go:435'
+    evidence: '"if during != pausedAt {" -- pkg/binance/reseed_gate_test.go:485'
     evidence_level: integration
   - id: R15.5
     text: "re-seeds resume and the book converges after the pause"
     state: passed
-    evidence: '"if last == nil || last.LastUpdateID < wantSeq-2 {" -- pkg/binance/reseed_gate_test.go:477'
+    evidence: '"if last == nil || last.LastUpdateID < wantSeq-2 {" -- pkg/binance/reseed_gate_test.go:527'
     evidence_level: integration
 body: |
   ## Statement

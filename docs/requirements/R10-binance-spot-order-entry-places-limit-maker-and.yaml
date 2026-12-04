@@ -12,7 +12,7 @@ criteria:
   - id: R10.1
     text: "LIMIT_MAKER is sent without a timeInForce parameter"
     state: passed
-    evidence: '"if q.Get("type") != "LIMIT_MAKER" || q.Has("timeInForce") {" -- pkg/binance/spot/spot_test.go:201'
+    evidence: '"if q.Get("type") != "LIMIT_MAKER" || q.Has("timeInForce") {" -- pkg/binance/spot/spot_test.go:205'
     evidence_level: unit
   - id: R10.2
     text: "cancel prefers the exchange order id and sends only that id"
@@ -22,7 +22,7 @@ criteria:
   - id: R10.3
     text: "the spot client exposes no batch method"
     state: passed
-    evidence: '"if n := typ.Method(i).Name; strings.Contains(strings.ToLower(n), "batch") {" -- pkg/binance/spot/spot_test.go:362'
+    evidence: '"if n := typ.Method(i).Name; strings.Contains(strings.ToLower(n), "batch") {" -- pkg/binance/spot/spot_test.go:368'
     evidence_level: unit
   - id: R10.4
     text: "the adapter advertises a local batch cap of five"
@@ -32,7 +32,7 @@ criteria:
   - id: R10.5
     text: "locally invalid spot requests send nothing"
     state: passed
-    evidence: '"if n := f.hits.Load(); n != 0 {" -- pkg/binance/spot/spot_test.go:448'
+    evidence: '"if n := f.hits.Load(); n != 0 {" -- pkg/binance/spot/spot_test.go:454'
     evidence_level: unit
 body: |
   ## Statement
