@@ -1,0 +1,156 @@
+name: gates
+
+# The gates run HERE, not on the shared laptop that is also writing code.
+#
+# pull_request only: this job never merges, never pushes, never publishes. The
+# parent reads the check and decides; merging stays a human/parent step.
+#
+# The job names are the branch-protection contexts on main and development, so
+# they are kept stable. The acceptance job is deliberately NOT a required
+# context: it is skipped for any PR that does not target development, and a
+# skipped job leaves a required context unresolved.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    # wave/** so a card PR into a wave branch is gated too: children open their
+    # PRs against the wave branch, and without this line those PRs run no
+    # checks at all.
+    branches: [development, main, "wave/**"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: gofmt, vet, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt found unformatted files:"; echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: GOMAXPROCS=2 go vet -p 2 ./...
+
+      - name: go build
+        run: GOMAXPROCS=2 CGO_ENABLED=0 go build -p 2 ./...
+
+      # The -race suite is NOT here, by owner instruction 2026-12-04. Two test
+      # files assert wall-clock latencies (pkg/websocket/reconnect_latency_test.go,
+      # the pacing block in pkg/hyperliquid/subscribe_test.go) and under -race they
+      # fail intermittently: at 8cc7a9b the lane failed once (39 s, no failing
+      # package recorded in the tail) and then passed twice on the same commit.
+      # A required check that fails one run in three is worse than no check.
+      # Card GEC-TESTLANE1 moves those assertions to an acceptance lane; restore
+      # the race step in the same PR that lands it, never before.
+      #
+      # Local use meanwhile: `make test-race`.
+
+      - name: workflow YAML is valid (actionlint)
+        # Workflow files are code no Go test touches: a retired action runtime
+        # or a wrong input is only found when a release runs, the worst moment.
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          "$(go env GOPATH)/bin/actionlint" -color .github/workflows/*.yml
+
+  full:
+    name: full test suite (linux)
+    needs: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # make test is the lane the Makefile and CONTRIBUTING name. It runs the
+      # same module on linux without the race detector, so a race-only failure
+      # cannot hide a plain one, and it proves the wrapper, not only the raw
+      # go invocation.
+      - name: make test
+        run: make test
+
+  acceptance:
+    name: david acceptance gate
+    needs: go
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # david v1.2.0 itself needs Go >= 1.26 (its go.mod), while this module
+      # stays on 1.25.3. The step is only installing the binary: nothing here
+      # compiles the repository, so the two toolchains are deliberately apart.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+          cache: false
+
+      # The released gate, pinned: this repository consumes david, it does not
+      # vendor it. Bump the version in the same PR that needs a newer verb.
+      - name: install david
+        run: |
+          go install github.com/algoboy-kevin/go-david/cmd/david@v1.2.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          "$(go env GOPATH)/bin/david" version
+
+      - name: validate and check
+        run: |
+          david validate
+          david check
+
+      - name: verdict only for a wave PR
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          case "$HEAD_REF" in
+            wave/*) echo "wave=$HEAD_REF" >> "$GITHUB_ENV" ;;
+            *)
+              echo "$HEAD_REF is not a wave branch: no release verdict for this PR"
+              echo "wave=" >> "$GITHUB_ENV"
+              ;;
+          esac
+
+      - name: phase from wave branch
+        if: env.wave != ''
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          phase="${HEAD_REF##*-v}"
+          if [[ ! "$phase" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "cannot derive a release phase from $HEAD_REF (want wave/N-vX.Y.Z)"
+            exit 1
+          fi
+          echo "phase=$phase" >> "$GITHUB_ENV"
+
+      - name: david gate
+        if: env.wave != ''
+        run: david gate --phase "$phase"

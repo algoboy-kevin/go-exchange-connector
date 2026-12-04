@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "david review item file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "type",
+    "severity",
+    "state",
+    "requires_user_approval",
+    "options",
+    "recommendation",
+    "blocks",
+    "related",
+    "summary",
+    "body"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(R[1-9][0-9]*(\\.[1-9][0-9]*)?|F[1-9][0-9]*|S[1-9][0-9]*|REV[1-9][0-9]*|DOC[1-9][0-9]*)$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": ["question", "assumption", "decision", "scope_change", "conflict", "risk"]
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["high", "medium", "low"]
+    },
+    "state": {
+      "type": "string",
+      "enum": ["pending", "approved", "rejected", "deferred"]
+    },
+    "requires_user_approval": {
+      "type": "boolean"
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "summary"],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "recommendation": {
+      "type": "string"
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "related": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "decision": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "revisit": {
+      "type": "string"
+    },
+    "superseded_by": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    }
+  }
+}

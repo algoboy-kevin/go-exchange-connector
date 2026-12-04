@@ -2,6 +2,78 @@
 
 All notable changes to this module. Format follows Keep a Changelog.
 
+## [Unreleased]
+
+Repository standard bootstrap. No library code changed: `connector.Version` stays `0.11.0`, no
+exported symbol is added, removed or changed, and the five migrated documents are the same text.
+
+### Added
+
+- `.david/` product workspace (`david` v1.2.0): `docs/{requirements,features,specs,reviews,supporting}/`
+  and the managed `AGENTS.md` block. `david validate` 0 problems, `david check` 0 errors,
+  `david doctor` no unmanaged file, `agents_block: ok`.
+- `CONTRIBUTING.md`: branch model (`main` released, `development` next, `wave/N-slug`,
+  `gec/<card>-<slug>`), the docs-only allowlist, the task loop, the gates, the three test lanes, the
+  live-check and secret rules, the product-model rules, Go conventions and the release procedure.
+- `Makefile`: `fmt-check`, `vet`, `test` (default lane, 30 s per-binary cap), `test-race`, `soak`,
+  `build` (into a scratch dir), `check`.
+- `.github/workflows/gates.yml`: `pull_request` on `development`, `main` and `wave/**`; jobs
+  `gofmt, vet, build`, `full test suite (linux)` and `david acceptance gate` (PR into `development`
+  only, deliberately not a required context). The `-race` suite is not in the workflow: see the
+  limits below.
+- `REV1` (review item): the decision that `AGENTS.md` is owner-frozen.
+
+### Changed
+
+- `AGENTS.md` rewritten to durable rules only, and frozen by owner instruction: its per-session
+  "Current state" section is gone, because its newest entry described v0.8.1 while `main` was at
+  v0.11.0. Status and open work now live on the `gec` board (card `STATE` comments) and in this file.
+  Only the owner changes that file, and `david init` is never re-run there — it rewrites the managed
+  block.
+- The five documents that lived loose under `docs/` are `david` DOC items: `DOC1` the go-collector
+  change request, `DOC2` the per-exchange audit, `DOC3` the feature matrix, `DOC4` the perp collector
+  spec, `DOC5` the OBS3 decode-hook report. Content unchanged apart from the front matter and one
+  provenance line; the README and AGENTS references now name the new paths.
+- `README.md` documentation table: the three dead links (`docs/authentication.md`, `docs/ctf.md`,
+  `docs/migrating.md` — none of them exists) are removed.
+
+### Measured (2026-12-04, `8cc7a9b`, 8-core host, `GOMAXPROCS=2`, `-p 2`, nothing else running)
+
+- `go vet ./...` 11.4 s; `make test` 57.8 s, 0 failures; `go build ./...` 137.2 s cold (warm
+  rebuilds are seconds). `make check` (fmt, vet, test, build) 81.2 s warm, exit 0.
+- `make test-race` 125.9 s with 0 failures on its first run, then **1 failure and 2 passes on the same
+  commit**: the lane is intermittently red, so it is not a CI gate (owner instruction 2026-12-04).
+- 18 packages carry tests, 22 report no test files. Slowest package `pkg/hyperliquid` 7.5 s against
+  the 30 s per-binary cap.
+- 85 test files audited: 0 subprocess uses (no test compiles or runs a Go binary), 0 real venue
+  hostnames, 115 `time.Sleep` sites that are settling windows or bounded polls.
+
+### In scope not yet landed
+
+- Branch protection for `main` and `development` (card GEC-PROT1). It can only require a check that
+  already exists, and no gates run has existed yet.
+- The `R#`/`F#`/`S#` requirement corpus (card GEC-DAVID1). The model is empty on purpose: inventing
+  requirements to fill it would be a second, false record of what the code does.
+- Moving the two wall-clock-asserting test files to the acceptance lane (card GEC-TESTLANE1).
+- Reconciling the status claims that used to live in `AGENTS.md` — Aster, live verification, the HL
+  batch cap, consumer pins (card GEC-STATE1).
+
+### Known limits at cut
+
+- CI has never run in this repository: `main` was 2 commits ahead of origin and no workflow existed,
+  so nothing here has been proven on a runner. The first proof is the first pushed PR, and a workflow
+  introduced by a PR reports `pending` before it reports anything.
+- The `david acceptance gate` job cannot pass for a `wave/*` branch until requirements carry a phase,
+  which depends on GEC-DAVID1.
+- `make soak` was added but not executed during this change: the soak files were only read and
+  classified, so the target itself is unproven.
+- The `-race` lane is local only. It is red intermittently (1 failure, 2 passes at one commit), which
+  is a test defect, not a product defect: two files assert wall-clock latencies inside the default
+  lane. Card GEC-TESTLANE1 owns it, and no gate was weakened to hide it — the CI workflow simply does
+  not run that lane until the fix lands.
+- The CI job list, the david acceptance job's phase parsing and `make soak` have never run on a
+  runner. Their first real evidence is the first pushed PR.
+
 ## [0.11.0] — 2026-11-13
 
 ### Added
