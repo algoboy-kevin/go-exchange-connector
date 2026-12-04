@@ -38,8 +38,12 @@ exported symbol is added, removed or changed, and the five migrated documents ar
   change request, `DOC2` the per-exchange audit, `DOC3` the feature matrix, `DOC4` the perp collector
   spec, `DOC5` the OBS3 decode-hook report. Content unchanged apart from the front matter and one
   provenance line; the README and AGENTS references now name the new paths.
-- `README.md` documentation table: the three dead links (`docs/authentication.md`, `docs/ctf.md`,
-  `docs/migrating.md` — none of them exists) are removed.
+- `README.md` is a library front page now: what is integrated per venue, install, one runnable Quick
+  start sample, and a short docs table. The previous long-form text (package layout, per-venue wire
+  notes, supervisor loss accounting, known limits, architecture) moved to
+  `docs/supporting/DOC6-usage-and-operations.md`, with one stale `polymarket.New` snippet corrected;
+  the three dead links in the old documentation table (`docs/authentication.md`, `docs/ctf.md`,
+  `docs/migrating.md` — none of them exists) are gone with it.
 
 ### Measured (2026-12-04, `8cc7a9b`, 8-core host, `GOMAXPROCS=2`, `-p 2`, nothing else running)
 
