@@ -37,12 +37,13 @@ go-exchange-connector/
 | File | Contents |
 |---|---|
 | `AGENTS.md` | Repo conventions and rules for agents |
-| `docs/FEATURE_MATRIX.md` | Venue × market map: which packages implement what |
-| `docs/EXCHANGE_AUDIT.md` | Per-exchange readiness, and the verification status table (level and network per feature) |
-| `docs/CONNECTOR_CHANGES.md` | Changes the go-collector needs from this connector |
-| `docs/PERP_COLLECTOR_SPEC.md` | Perp collector spec (open questions in §8) |
-| `docs/authentication.md`, `docs/ctf.md`, `docs/migrating.md` | Auth, CTF and migration notes |
-| CHANGELOG.md | Release notes; 0.10.0 hardening |
+| `CONTRIBUTING.md` | Branches, gates, review and release procedure |
+| `docs/supporting/DOC3-feature-matrix.md` | Venue × market map: which packages implement what |
+| `docs/supporting/DOC2-exchange-audit.md` | Per-exchange readiness, and the verification status table (level and network per feature) |
+| `docs/supporting/DOC1-connector-changes-go-collector.md` | Changes the go-collector needed from this connector |
+| `docs/supporting/DOC4-perp-collector-spec.md` | Perp collector spec (open questions in §8) |
+| `docs/supporting/DOC5-obs3-decode-hook.md` | Optional frame-decode timing hook: report (released as v0.11.0) |
+| `CHANGELOG.md` | Release notes; 0.10.0 hardening |
 
 ## Verification
 
@@ -56,7 +57,7 @@ also requires `-confirm-mainnet`. Keys are read from `.env` by name only; values
 | `cmd/test_hl_reserve` | `reserveRequestWeight` (costs 0.0005 USDC per weight unit) |
 
 Run the read-only check first: `go run ./cmd/test_hl_orders -network mainnet`. Then see the
-verification table in `docs/EXCHANGE_AUDIT.md` before claiming a feature is tested on a network.
+verification table in `docs/supporting/DOC2-exchange-audit.md` before claiming a feature is tested on a network.
 
 ## Quick Start
 
@@ -322,7 +323,7 @@ Notes — all verified live on 2026-10-04 with `go run ./cmd/test_hyperliquid`:
 
 - **Wire format is `{"method":"subscribe","subscription":{...}}`, one
   subscription per frame** — *not* the bare `{"type":"l2Book","coin":"BTC"}`
-  form shown in `docs/PERP_COLLECTOR_SPEC.md` §1. The bare form is not the venue's
+  form shown in `docs/supporting/DOC4-perp-collector-spec.md` §1. The bare form is not the venue's
   protocol; the method/subscription form is what the docs and every published
   SDK send, and what this package emits (`BuildSubscriptions` +
   `SubscribeFrame` are exported for a recorder that needs the frames itself).

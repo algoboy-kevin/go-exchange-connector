@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "david PRD file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "kind",
+    "summary",
+    "state",
+    "links",
+    "body"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(R[1-9][0-9]*(\\.[1-9][0-9]*)?|F[1-9][0-9]*|S[1-9][0-9]*|REV[1-9][0-9]*|DOC[1-9][0-9]*)$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "const": "prd"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["current", "superseded"]
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "superseded_by": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    }
+  }
+}

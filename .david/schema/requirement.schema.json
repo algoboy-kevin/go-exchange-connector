@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "david requirement file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "statement",
+    "rationale",
+    "priority",
+    "phase",
+    "state",
+    "features",
+    "needs",
+    "blocked",
+    "criteria",
+    "body"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(R[1-9][0-9]*(\\.[1-9][0-9]*)?|F[1-9][0-9]*|S[1-9][0-9]*|REV[1-9][0-9]*|DOC[1-9][0-9]*)$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "statement": {
+      "type": "string"
+    },
+    "rationale": {
+      "type": "string"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "must",
+        "should",
+        "could"
+      ]
+    },
+    "phase": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "approved",
+        "in_progress",
+        "done",
+        "dropped"
+      ]
+    },
+    "state_reason": {
+      "type": "string"
+    },
+    "superseded_by": {
+      "type": "string"
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "needs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "blocked": {
+      "type": "boolean"
+    },
+    "blocked_reason": {
+      "type": "string"
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "text",
+          "state",
+          "evidence_level"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^R[1-9][0-9]*\\.[1-9][0-9]*$"
+          },
+          "text": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_run",
+              "passed",
+              "failed",
+              "waived"
+            ]
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "evidence_level": {
+            "type": "string",
+            "enum": [
+              "none",
+              "unit",
+              "integration",
+              "staging",
+              "production"
+            ]
+          }
+        }
+      }
+    },
+    "body": {
+      "type": "string"
+    },
+    "approval": {
+      "type": "string",
+      "pattern": "^REV[1-9][0-9]*$"
+    }
+  }
+}
