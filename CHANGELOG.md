@@ -5,7 +5,8 @@ All notable changes to this module. Format follows Keep a Changelog.
 ## [Unreleased]
 
 Repository standard bootstrap. No library code changed: `connector.Version` stays `0.11.0`, no
-exported symbol is added, removed or changed, and the five migrated documents are the same text.
+exported symbol is added, removed or changed, and the five migrated documents were added as the same
+text (`DOC2` and `DOC3` have since been corrected — see Changed below).
 
 ### Added
 
@@ -34,6 +35,15 @@ exported symbol is added, removed or changed, and the five migrated documents ar
 
 ### Changed
 
+- Status claims reconciled with the tree (card GEC-STATE1). `DOC2` gains a claim-by-claim
+  verification table (2026-12-04, `ff7e175`): Aster is `verified-offline` — a thin configuration layer
+  with seven `httptest` cases, never run live; the Binance L2 rows are `not-verified` (written records
+  with no artifact in the repo, not reproducible from this host); Polymarket order entry is
+  `code-only` and `cmd/test_ws` still has no `-live` gate; the Hyperliquid 50-order cap is a local,
+  explicitly unverified constant. It also records the two unpushed tags (`v0.7.3`, `v0.8.0`) and that
+  go-collector's `// TEMP` path replace is still load-bearing because `v0.7.3` was never pushed.
+  `DOC3`'s stale `EXCHANGE_AUDIT.md` references now name `DOC2-exchange-audit.md`, and its batch cells
+  say the 50 cap is local. No code changed: `connector.Version` stays `0.11.0`.
 - `AGENTS.md` rewritten to durable rules only, and frozen by owner instruction: its per-session
   "Current state" section is gone, because its newest entry described v0.8.1 while `main` was at
   v0.11.0. Status and open work now live on the `gec` board (card `STATE` comments) and in this file.
@@ -82,11 +92,6 @@ exported symbol is added, removed or changed, and the five migrated documents ar
   first attempt: go-david v1.2.0 requires Go >= 1.26 while this module is on 1.25.3, so the job now
   installs the pinned binary with its own Go 1.26 toolchain (`bcdd150`); the repository build still
   uses `go.mod`.
-
-### In scope not yet landed
-
-- Reconciling the status claims that used to live in `AGENTS.md` — Aster, live verification, the HL
-  batch cap, consumer pins (card GEC-STATE1).
 
 ### Known limits at cut
 
