@@ -1,0 +1,58 @@
+id: R5
+title: "Subscriptions are recorded, replayed after reconnect and paced"
+statement: "Subscribe calls are recorded even while the socket is down, replayed in full on every reconnect under a new connection id, paced so the venue never sees a burst, and never sent twice for the same subscription."
+rationale: "Subscribe is called by strategy code that cannot know socket state; replay is the only way a reconnect restores the same view, and an unpaced replay trips inbound message limits."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F4]
+needs: []
+blocked: false
+criteria:
+  - id: R5.1
+    text: "subscriptions made before Start are deferred and nothing is sent early"
+    state: passed
+    evidence: '"if v.connCount() != 0 || len(v.subscribes(-1)) != 0 {" -- pkg/hyperliquid/subscribe_test.go:421'
+    evidence_level: integration
+  - id: R5.2
+    text: "a duplicate subscription is skipped and sends no extra frame"
+    state: passed
+    evidence: '"if got := pollQuiet(100*time.Millisecond, func() int { return len(v.subscribes(-1)) }); got != before+1 {" -- pkg/hyperliquid/subscribe_test.go:470'
+    evidence_level: integration
+  - id: R5.3
+    text: "all recorded subscriptions are replayed on connection 2"
+    state: passed
+    evidence: '"waitFor(t, 2*time.Second, "3 replay frames on conn 2", func() bool { return len(v.subscribes(1)) == 3 })" -- pkg/hyperliquid/subscribe_pacing_acceptance_test.go:107'
+    evidence_level: integration
+  - id: R5.4
+    text: "the replay is paced, not a burst"
+    state: passed
+    evidence: '"assertGaps(t, v.subscribes(1), 15*time.Millisecond)" -- pkg/hyperliquid/subscribe_pacing_acceptance_test.go:108'
+    evidence_level: integration
+  - id: R5.5
+    text: "a data frame is dispatched before the replay finishes"
+    state: passed
+    evidence: '"if d := bboAt.Sub(t0); d >= 300*time.Millisecond {" -- pkg/hyperliquid/subscribe_pacing_acceptance_test.go:178'
+    evidence_level: integration
+  - id: R5.6
+    text: "Stop cancels an in-progress replay"
+    state: passed
+    evidence: '"t.Fatal("replay goroutine still running after Stop")" -- pkg/hyperliquid/subscribe_test.go:529'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  The subscription registry holds the desired set independent of the socket.
+  On every successful dial the whole set is replayed in registration order with
+  the configured pacing, and each replay frame is bound to the new `ConnID` for
+  ack matching. `Stop` cancels a replay in progress.
+
+  ## Rationale
+
+  Unpaced replay on a 200-stream account trips the venue's inbound rate limit;
+  unbound acks confirm subscriptions that were sent on a dead connection.
+
+  ## Acceptance
+
+  Loopback venue records every subscribe frame with its receive time; the tests
+  assert count, pacing and connection generation.

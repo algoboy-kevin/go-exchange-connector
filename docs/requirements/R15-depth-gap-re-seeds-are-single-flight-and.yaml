@@ -1,0 +1,53 @@
+id: R15
+title: "Depth-gap re-seeds are single-flight and bounded by a shared budget"
+statement: "A gap-triggered depth snapshot is single-flight per book, spaced by a per-symbol minimum interval, admitted under one per-minute budget shared by all symbols of the manager, and paused for Retry-After on 429/418."
+rationale: "A sustained gap flood once produced thousands of REST snapshots per minute for one symbol; the budget is what stops the client from banning itself."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F1]
+needs: []
+blocked: false
+criteria:
+  - id: R15.1
+    text: "a sustained gap flood stays within one snapshot per interval"
+    state: passed
+    evidence: '"if burstCalls > bound {" -- pkg/binance/reseed_gate_test.go:257'
+    evidence_level: integration
+  - id: R15.2
+    text: "only one snapshot is in flight per book"
+    state: passed
+    evidence: '"if maxInflight[symbol] > 1 {" -- pkg/binance/reseed_gate_test.go:261'
+    evidence_level: integration
+  - id: R15.3
+    text: "the per-minute budget is shared across symbols"
+    state: passed
+    evidence: '"if burst := after - initial; burst > perMin {" -- pkg/binance/reseed_gate_test.go:376'
+    evidence_level: integration
+  - id: R15.4
+    text: "a 429 Retry-After pauses every re-seed for its duration"
+    state: passed
+    evidence: '"if during != pausedAt {" -- pkg/binance/reseed_gate_test.go:435'
+    evidence_level: integration
+  - id: R15.5
+    text: "re-seeds resume and the book converges after the pause"
+    state: passed
+    evidence: '"if last == nil || last.LastUpdateID < wantSeq-2 {" -- pkg/binance/reseed_gate_test.go:477'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  The gate has three rules: one fetch in flight per `(market, symbol)`, a
+  minimum interval after a fetch completes, and a sliding one-minute budget
+  shared by the manager. 429/418 with Retry-After pauses all books; other
+  failures do not.
+
+  ## Rationale
+
+  Binance depth gaps are routine on a busy symbol; naively re-seeding per gap
+  converts a data problem into a rate-limit ban.
+
+  ## Acceptance
+
+  Loopback diff floods plus a fake snapshot endpoint with a fake clock for the
+  deterministic gate rules.
