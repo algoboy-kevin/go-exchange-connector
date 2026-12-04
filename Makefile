@@ -8,10 +8,11 @@ GOFMT   ?= gofmt
 GO_ENV  := GOMAXPROCS=2
 TESTP   ?= 2
 
-# Go applies -timeout per test binary. The slowest package here measured 7.5 s
-# without -race on an 8-core host (pkg/hyperliquid), so 30 s is the owner's cap
-# with ~4x headroom. A package that cannot finish in 30 s is not a unit test:
-# shrink it or move it to the soak/acceptance lane, never raise this.
+# Go applies -timeout per test binary. With the two wall-clock proofs now in the
+# acceptance lane, the slowest package here measured 5.5 s without -race on an
+# 8-core host (pkg/websocket), so 30 s is the owner's cap with ~5x headroom. A
+# package that cannot finish in 30 s is not a unit test: shrink it or move it to
+# the soak/acceptance lane, never raise this.
 TIMEOUT ?= 30s
 
 # Chaos soak: the pkg/*/soak_test.go files are gated by CONNECTOR_SOAK=1 and
@@ -20,7 +21,7 @@ SOAK_SECONDS ?= 60
 
 BUILD_OUT ?= $(HOME)/.hermes/cache/scratch/go-exchange-connector-build
 
-.PHONY: help fmt-check vet test test-race soak build check
+.PHONY: help fmt-check vet test test-race acceptance soak build check
 
 help: ## Show this list of targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -38,6 +39,18 @@ test: ## Default lane: uncached tests, no race, -timeout $(TIMEOUT) per package
 
 test-race: ## Race lane: uncached tests with -race (slow; run before a release)
 	$(GO_ENV) go test -count=1 -race -p $(TESTP) -timeout 300s ./...
+
+# Acceptance lane: the two wall-clock proofs (reconnect latency after a stable
+# drop, subscription pacing) that the default lane deliberately does not assert.
+# Local lane, NOT a CI gate and not part of `make check`: it measures the
+# scheduler of whatever host runs it, and a CI runner is the noisiest host there
+# is. One package at a time (-p 1) so two timing suites never share the CPU, and
+# 300 s per binary: the reconnect test waits up to 40 s for its 20 samples, and
+# the pacing tests pace 20 frames at 50 ms, so the per-binary timeout must clear
+# those deadlines with room to spare.
+acceptance: ## Acceptance lane: wall-clock reconnect + pacing proofs (local, not a CI gate)
+	$(GO_ENV) go test -count=1 -p 1 -timeout 300s -tags acceptance \
+		./pkg/websocket ./pkg/hyperliquid
 
 soak: ## Chaos soak lane: bounded soak tests, CONNECTOR_SOAK_SECONDS=$(SOAK_SECONDS)
 	CONNECTOR_SOAK=1 CONNECTOR_SOAK_SECONDS=$(SOAK_SECONDS) \
