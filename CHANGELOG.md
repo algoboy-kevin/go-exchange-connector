@@ -26,6 +26,11 @@ exported symbol is added, removed or changed, and the five migrated documents ar
   `full test suite (linux)`, strict (the branch must be up to date), 0 approving reviews, no force
   pushes, no deletions, conversation resolution required. The `david acceptance gate` job is
   deliberately not a required context (it is skipped for PRs that do not target `development`).
+- The requirement corpus for what the connector already ships (card GEC-DAVID1): 16 `R#`
+  requirements (76 criteria — 73 `passed` with a resolved `"<line>" -- <path>:<line>`, 3 `not_run`
+  for capabilities with no proving test), 5 `F#` features and 2 `S#` specs, every requirement in
+  phase `0.12.0`. `david validate` 0 problems, `david check` 0 errors; `david gate --phase 0.12.0`
+  refuses on the three `not_run` criteria, as it should.
 
 ### Changed
 
@@ -80,8 +85,6 @@ exported symbol is added, removed or changed, and the five migrated documents ar
 
 ### In scope not yet landed
 
-- The `R#`/`F#`/`S#` requirement corpus (card GEC-DAVID1). The model is empty on purpose: inventing
-  requirements to fill it would be a second, false record of what the code does.
 - Reconciling the status claims that used to live in `AGENTS.md` — Aster, live verification, the HL
   batch cap, consumer pins (card GEC-STATE1).
 

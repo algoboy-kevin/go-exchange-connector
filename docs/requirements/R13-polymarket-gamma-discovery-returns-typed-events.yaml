@@ -1,0 +1,41 @@
+id: R13
+title: "Polymarket Gamma discovery returns typed events, markets and token ids"
+statement: "Gamma responses decode into typed events and markets, with outcome and clob-token lists index-aligned and malformed list fields surfacing an error instead of empty data."
+rationale: "A token id paired with the wrong outcome places an order on the opposite side of the market."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F5]
+needs: []
+blocked: false
+criteria:
+  - id: R13.1
+    text: "a ladder event decodes both market strikes"
+    state: passed
+    evidence: '"if len(ev.Markets) != 2 {" -- gamma_test.go:80'
+    evidence_level: unit
+  - id: R13.2
+    text: "outcome and token lists are index-aligned"
+    state: passed
+    evidence: '"if len(tokens) != len(outcomes) {" -- gamma_test.go:115'
+    evidence_level: unit
+  - id: R13.3
+    text: "a malformed JSON-string list surfaces the decode error"
+    state: passed
+    evidence: '"if _, err := bad.OutcomeList(); err == nil {" -- gamma_test.go:137'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  `GammaEvent`, `GammaMarket`, `OutcomeList()` and `TokenIDList()` cover the
+  series/event discovery surface used by the collector and by market making.
+
+  ## Rationale
+
+  `outcomes` and `clobTokenIds` arrive as JSON-encoded strings inside JSON;
+  mis-pairing them is a live trading error.
+
+  ## Acceptance
+
+  Recorded Gamma wires are decoded and the list helpers are checked for
+  alignment and for error propagation.
