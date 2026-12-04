@@ -38,7 +38,16 @@ type Env struct {
 }
 
 // Resolve picks endpoints and reads the keys. Unknown market or network is an error.
+// Keys come from the process environment through os.Getenv.
 func Resolve(market, network string) (Env, error) {
+	return resolve(os.Getenv, market, network)
+}
+
+// resolve is Resolve with the environment reader injected. It is unexported so
+// the exported surface does not change; it exists so the endpoint matrix can be
+// asserted with a fixed lookup instead of t.Setenv, which is process-global and
+// would otherwise force the package's tests to stay serial.
+func resolve(env func(string) string, market, network string) (Env, error) {
 	m := strings.ToLower(strings.TrimSpace(market))
 	n := strings.ToLower(strings.TrimSpace(network))
 	if n != "testnet" && n != "mainnet" {
@@ -65,8 +74,8 @@ func Resolve(market, network string) (Env, error) {
 	}
 	prefix := "BINANCE_" + strings.ToUpper(m) + "_" + strings.ToUpper(n) + "_"
 	e.KeyVar, e.SecretVar = prefix+"API_KEY", prefix+"API_SECRET"
-	e.Key = strings.TrimSpace(os.Getenv(e.KeyVar))
-	e.Secret = strings.TrimSpace(os.Getenv(e.SecretVar))
+	e.Key = strings.TrimSpace(env(e.KeyVar))
+	e.Secret = strings.TrimSpace(env(e.SecretVar))
 	return e, nil
 }
 

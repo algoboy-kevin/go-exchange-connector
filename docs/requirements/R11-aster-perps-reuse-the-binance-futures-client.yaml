@@ -12,17 +12,17 @@ criteria:
   - id: R11.1
     text: "positions use Aster's v2 route"
     state: passed
-    evidence: '"if path != "/fapi/v2/positionRisk" {" -- pkg/aster/futures/futures_test.go:77'
+    evidence: '"if path != "/fapi/v2/positionRisk" {" -- pkg/aster/futures/futures_test.go:79'
     evidence_level: unit
   - id: R11.2
     text: "a new order is signed and posted to the futures order route"
     state: passed
-    evidence: '"if gotMethod != http.MethodPost || gotPath != "/fapi/v1/order" {" -- pkg/aster/futures/futures_test.go:98'
+    evidence: '"if gotMethod != http.MethodPost || gotPath != "/fapi/v1/order" {" -- pkg/aster/futures/futures_test.go:100'
     evidence_level: unit
   - id: R11.3
     text: "the user stream dials the listen key in the path"
     state: passed
-    evidence: '"if wsURI != "/ws/LK123" {" -- pkg/aster/futures/futures_test.go:204'
+    evidence: '"if wsURI != "/ws/LK123" {" -- pkg/aster/futures/futures_test.go:206'
     evidence_level: unit
   - id: R11.4
     text: "the contract adapter advertises caps 5 and 10"
