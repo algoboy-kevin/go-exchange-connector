@@ -1,2 +1,4 @@
 .env
 .DS_Store
+# Local probe/build artifacts
+/gmd28_probe

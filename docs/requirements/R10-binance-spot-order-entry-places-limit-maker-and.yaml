@@ -1,0 +1,52 @@
+id: R10
+title: "Binance spot order entry places LIMIT_MAKER and cancels by either id"
+statement: "The Binance spot client sends LIMIT_MAKER orders with no timeInForce, cancels by order id or client id, exposes no native batch surface, and the contract adapter serialises batches under a local cap of five."
+rationale: "Spot has no native batch; inventing one in the client would be a lie about the venue. LIMIT_MAKER is the post-only form and must not carry a TIF."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F2]
+needs: []
+blocked: false
+criteria:
+  - id: R10.1
+    text: "LIMIT_MAKER is sent without a timeInForce parameter"
+    state: passed
+    evidence: '"if q.Get("type") != "LIMIT_MAKER" || q.Has("timeInForce") {" -- pkg/binance/spot/spot_test.go:205'
+    evidence_level: unit
+  - id: R10.2
+    text: "cancel prefers the exchange order id and sends only that id"
+    state: passed
+    evidence: '"if q.Get("orderId") != "4" || q.Has("origClientOrderId") {" -- pkg/contract/bnspot/adapter_test.go:420'
+    evidence_level: unit
+  - id: R10.3
+    text: "the spot client exposes no batch method"
+    state: passed
+    evidence: '"if n := typ.Method(i).Name; strings.Contains(strings.ToLower(n), "batch") {" -- pkg/binance/spot/spot_test.go:368'
+    evidence_level: unit
+  - id: R10.4
+    text: "the adapter advertises a local batch cap of five"
+    state: passed
+    evidence: '"if a.MaxPlaceBatch() != 5 || a.MaxCancelBatch() != 5 {" -- pkg/contract/bnspot/adapter_test.go:157'
+    evidence_level: unit
+  - id: R10.5
+    text: "locally invalid spot requests send nothing"
+    state: passed
+    evidence: '"if n := f.hits.Load(); n != 0 {" -- pkg/binance/spot/spot_test.go:454'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  `pkg/binance/spot` signs REST calls (HMAC-SHA256, signature last) and covers
+  order, cancel, open orders, account and trades. `pkg/contract/bnspot` maps the
+  shared request onto it and loops batches sequentially with `CheckBatch(n, 5)`.
+
+  ## Rationale
+
+  DOC3 records spot Demo L2 placement; the adapter's sequential loop is the
+  documented substitute for the venue's missing batch endpoint.
+
+  ## Acceptance
+
+  Route and parameter tests against recorded doc payloads, plus the adapter's
+  cap and mapping tests.

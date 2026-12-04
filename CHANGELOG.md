@@ -2,6 +2,132 @@
 
 All notable changes to this module. Format follows Keep a Changelog.
 
+## [Unreleased]
+
+Nothing yet.
+
+## [0.12.0] — 2026-12-04
+
+Repository standard, test-lane restructure and the requirement corpus. **No exported API change**: no
+exported symbol is added, removed or changed, and the only production edits are unexported fields
+(clock and environment seams). `connector.Version` is `0.12.0`. The five migrated documents were
+added as the same text (`DOC2` and `DOC3` have since been corrected — see Changed below).
+
+### Added
+
+- `.david/` product workspace (`david` v1.2.0): `docs/{requirements,features,specs,reviews,supporting}/`
+  and the managed `AGENTS.md` block. `david validate` 0 problems, `david check` 0 errors,
+  `david doctor` no unmanaged file, `agents_block: ok`.
+- `CONTRIBUTING.md`: branch model (`main` released, `development` next, `wave/N-slug`,
+  `gec/<card>-<slug>`), the docs-only allowlist, the task loop, the gates, the three test lanes, the
+  live-check and secret rules, the product-model rules, Go conventions and the release procedure.
+- `Makefile`: `fmt-check`, `vet`, `test` (default lane, 30 s per-binary cap), `test-race`, `soak`,
+  `build` (into a scratch dir), `check`.
+- `.github/workflows/gates.yml`: `pull_request` on `development`, `main` and `wave/**`; jobs
+  `gofmt, vet, build`, `full test suite (linux)`, `race suite (linux)` (a required context since the
+  2026-12-04 cut, see Changed below) and `david acceptance gate` (PR into `development` only, deliberately not a required
+  context).
+- `REV1` (review item): the decision that `AGENTS.md` is owner-frozen.
+- Branch protection on `main` and `development`: required contexts `gofmt, vet, build`,
+  `full test suite (linux)` and (from the 2026-12-04 cut) `race suite (linux)`, strict (the branch must be up to date), 0 approving reviews, no force
+  pushes, no deletions, conversation resolution required. The `david acceptance gate` job is
+  deliberately not a required context (it is skipped for PRs that do not target `development`).
+- The requirement corpus for what the connector already ships (card GEC-DAVID1): 16 `R#`
+  requirements (76 criteria — 73 `passed` with a resolved `"<line>" -- <path>:<line>`, 3 `not_run`
+  for capabilities with no proving test), 5 `F#` features and 2 `S#` specs, every requirement in
+  phase `0.12.0`. `david validate` 0 problems, `david check` 0 errors; `david gate --phase 0.12.0`
+  refuses on the three `not_run` criteria, as it should.
+
+### Changed
+
+- Status claims reconciled with the tree (card GEC-STATE1). `DOC2` gains a claim-by-claim
+  verification table (2026-12-04, `ff7e175`): Aster is `verified-offline` — a thin configuration layer
+  with seven `httptest` cases, never run live; the Binance L2 rows are `not-verified` (written records
+  with no artifact in the repo, not reproducible from this host); Polymarket order entry is
+  `code-only` and `cmd/test_ws` still has no `-live` gate; the Hyperliquid 50-order cap is a local,
+  explicitly unverified constant. It also records the two unpushed tags (`v0.7.3`, `v0.8.0`) and that
+  go-collector's `// TEMP` path replace is still load-bearing because `v0.7.3` was never pushed.
+  `DOC3`'s stale `EXCHANGE_AUDIT.md` references now name `DOC2-exchange-audit.md`, and its batch cells
+  say the 50 cap is local. No code changed by that card.
+- `AGENTS.md` rewritten to durable rules only, and frozen by owner instruction: its per-session
+  "Current state" section is gone, because its newest entry described v0.8.1 while `main` was at
+  v0.11.0. Status and open work now live on the `gec` board (card `STATE` comments) and in this file.
+  Only the owner changes that file, and `david init` is never re-run there — it rewrites the managed
+  block.
+- The five documents that lived loose under `docs/` are `david` DOC items: `DOC1` the go-collector
+  change request, `DOC2` the per-exchange audit, `DOC3` the feature matrix, `DOC4` the perp collector
+  spec, `DOC5` the OBS3 decode-hook report. Content unchanged apart from the front matter and one
+  provenance line; the README and AGENTS references now name the new paths.
+- `README.md` is a library front page now: what is integrated per venue, install, one runnable Quick
+  start sample, and a short docs table. The previous long-form text (package layout, per-venue wire
+  notes, supervisor loss accounting, known limits, architecture) moved to
+  `docs/supporting/DOC6-usage-and-operations.md`, with one stale `polymarket.New` snippet corrected;
+  the three dead links in the old documentation table (`docs/authentication.md`, `docs/ctf.md`,
+  `docs/migrating.md` — none of them exists) are gone with it.
+- Tests are split into a default lane and an **acceptance lane** (card GEC-TESTLANE1). The two
+  wall-clock proofs — `TestReconnectLatencyAfterStableDrop` with its `latencyDropServer`, and the
+  pacing tests behind `assertGaps` (`TestSubscribeManyPacing`, `TestReconnectReplayPacedAndConnID`,
+  `TestReplayDoesNotBlockReading`, `TestNoDoubleSendDuringReplay`) — moved intact, thresholds and
+  sample counts unchanged, into `pkg/websocket/reconnect_latency_acceptance_test.go` and
+  `pkg/hyperliquid/subscribe_pacing_acceptance_test.go` under `//go:build acceptance`. `make
+  acceptance` runs them (`-p 1`, 300 s per binary) as a local lane, never a CI gate; the default lane
+  no longer asserts a wall clock. With the timing assertions out of its way, `race suite (linux)`
+  (`make test-race`) is back in `gates.yml` and, after eight green runs across PRs #2–#10, was promoted
+to a **required** context on both protected branches at the 0.12.0 cut.
+- The default lane is now measurable per package: `make lane-report` (via `scripts/lane-report.sh`)
+  runs the same `go test -count=1 -p 2 -timeout 30s ./...` with `-json`, prints every test package's
+  elapsed slowest first with a PASS/OVER marker against the 30 s per-binary cap, and exits non-zero
+  if any package exceeds it or the lane fails. Recorded baseline on `development` at `475630b`, 8-core
+  host, `GOMAXPROCS=2`, `-p 2`, warm build cache, host load average 8–12: 18.59 s / 15.98 s / 17.55 s
+  over three consecutive clean runs, slowest package `pkg/binance` at 5.41 s (5.5× under the 30 s
+  per-binary cap); `make check` 16–18 s, `make test-race` 43.9 s, `make acceptance` 16.4 s.
+
+### Measured at bootstrap (2026-12-04, `8cc7a9b`, 8-core host, `GOMAXPROCS=2`, `-p 2`)
+
+Superseded for the default lane by the `lane-report` baseline above (16–19 s); kept because it records
+the first runner run, the audit counts and the cold-build cost.
+
+- `go vet ./...` 11.4 s; `make test` 57.8 s, 0 failures; `go build ./...` 137.2 s cold (warm
+  rebuilds are seconds). `make check` (fmt, vet, test, build) 81.2 s warm, exit 0.
+- `make test-race` 125.9 s with 0 failures on its first run, then **1 failure and 2 passes on the same
+  commit**: the lane is intermittently red, so it is not a CI gate (owner instruction 2026-12-04).
+- 18 packages carry tests, 22 report no test files. Slowest package `pkg/hyperliquid` 7.5 s against
+  the 30 s per-binary cap.
+- 85 test files audited: 0 subprocess uses (no test compiles or runs a Go binary), 0 real venue
+  hostnames, 115 `time.Sleep` sites that are settling windows or bounded polls.
+- First CI run: PR #1, run `47335972241` (linux) — `gofmt, vet, build` 19 s, `full test suite
+  (linux)` 38 s, `david acceptance gate` 19 s, all pass. The acceptance job was red in 12 s on the
+  first attempt: go-david v1.2.0 requires Go >= 1.26 while this module is on 1.25.3, so the job now
+  installs the pinned binary with its own Go 1.26 toolchain (`bcdd150`); the repository build still
+  uses `go.mod`.
+
+### In scope not yet landed
+
+- Aster: a live order round trip. The client is wired into `go-mm-driver`
+  (`app/venues.go:129`) but every test is `httptest` — verified offline only.
+- Binance: an L2 re-proof with a transcript. No artifact for the historical live claim exists in the
+  repo and this host cannot dial Binance, so `DOC2` records it `not-verified`.
+- Polymarket: a `-live` gate on `cmd/test_ws` and a test for the order path (`connector.go:748` is
+  `code-only`).
+- Hyperliquid: evidence for the 50-order batch cap. `pkg/contract/hladapter/adapter.go:19` says it is a
+  local, unverified constant and that 50 must not be treated as a venue limit.
+- Consumers: go-collector still carries a `// TEMP` path replace (`go.mod:15`); go-mm-driver still pins
+  `v0.9.0`. Neither is updated by this release.
+
+### Known limits at cut
+
+- Every PR merged for this release (#1–#10) is green on all four jobs; `race suite (linux)` has run
+  green on six consecutive PRs and is now a required context, so a race failure blocks a merge.
+- `david gate --phase 0.12.0` runs on `development` PRs and refuses with exactly three findings
+  (`R3.4`, `R9.5`, `R11.5`) — the corpus's honest gaps, not a defect. 76 criteria: 73 `passed`, 3
+  `not_run`.
+- No live venue verification was performed for this release and none is claimed.
+- `make soak` was added during the bootstrap and never executed; the target itself is unproven.
+- `workflow_dispatch`, `make soak` on a runner and the wave-branch gate path remain unproven.
+  `actionlint` runs inside `gofmt, vet, build`.
+- The `0.12.0` corpus, `lane-report` baselines and the CI timings in this section were measured on an
+  8-core laptop and on GitHub's 2-vCPU runners respectively; they are not a capacity statement.
+
 ## [0.11.0] — 2026-11-13
 
 ### Added

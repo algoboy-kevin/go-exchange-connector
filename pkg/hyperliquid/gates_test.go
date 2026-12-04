@@ -3,6 +3,7 @@ package hyperliquid
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -58,34 +59,57 @@ func TestOptionsDialGateIsConsultedAndRefusalSurfaces(t *testing.T) {
 // NoReconnect leaves the redial to the supervisor: after the venue drops the socket the manager
 // stays disconnected and dials nothing more; without it the connector redials on its own.
 func TestOptionsNoReconnectLeavesTheRedialToTheSupervisor(t *testing.T) {
-	run := func(noReconnect bool) (int32, ws.ConnectionStatus) {
+	// newVenue scripts one drop (60 ms after the first accept) and counts dials.
+	newVenue := func() (*fakeVenue, *atomic.Int32) {
 		var calls atomic.Int32
 		v := newFakeVenue(t, nil, func(idx int, c *coderws.Conn) {
 			if idx == 0 {
 				go func() { time.Sleep(60 * time.Millisecond); _ = c.Close(coderws.StatusNormalClosure, "bye") }()
 			}
 		})
-		h := newGatedHL(t, v.url, Options{
-			NoReconnect: noReconnect,
-			DialGate:    func(context.Context) error { calls.Add(1); return nil },
-		})
+		return v, &calls
+	}
+	dialGate := func(calls *atomic.Int32) func(context.Context) error {
+		return func(context.Context) error { calls.Add(1); return nil }
+	}
+
+	t.Run("NoReconnect", func(t *testing.T) {
+		v, calls := newVenue()
+		h := newGatedHL(t, v.url, Options{NoReconnect: true, DialGate: dialGate(calls)})
 		if err := h.Start(context.Background(), 0); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
 		// The connector never redials a manager with nothing subscribed (ShouldConnect is
-		// len(subs) > 0), so subscribe in BOTH legs: without NoReconnect the drop below must
-		// be followed by a redial, with it must not. That makes the NoReconnect leg discriminating.
+		// len(subs) > 0), so subscribe in both legs: the drop below must be followed by a
+		// redial without NoReconnect and by none with it, which makes this leg discriminating.
 		if err := h.Subscribe(context.Background(), Subscription{Type: ChannelTrades, Coin: "BTC"}); err != nil {
 			t.Fatalf("Subscribe: %v", err)
 		}
-		time.Sleep(600 * time.Millisecond)
-		return calls.Load(), h.Status()
-	}
-	dials, status := run(true)
-	if dials != 1 || status != ws.StatusDisconnected {
-		t.Fatalf("NoReconnect: dials=%d status=%s, want exactly 1 dial and disconnected", dials, status)
-	}
-	if dials, _ = run(false); dials < 2 {
-		t.Fatalf("default: dials=%d, want the connector to redial (>= 2)", dials)
-	}
+		waitForValue(t, 5*time.Second, "the peer drop to be observed", func() bool {
+			return h.Status() == ws.StatusDisconnected
+		}, func() string { return "status " + string(h.Status()) })
+		if dials := pollQuiet(400*time.Millisecond, func() int { return int(calls.Load()) }); dials != 1 {
+			t.Fatalf("NoReconnect: dials=%d, want exactly 1 (no redial after the drop)", dials)
+		}
+		if status := h.Status(); status != ws.StatusDisconnected {
+			t.Fatalf("NoReconnect: status=%s, want disconnected", status)
+		}
+	})
+
+	t.Run("default", func(t *testing.T) {
+		v, calls := newVenue()
+		h := newGatedHL(t, v.url, Options{DialGate: dialGate(calls)})
+		if err := h.Start(context.Background(), 0); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		if err := h.Subscribe(context.Background(), Subscription{Type: ChannelTrades, Coin: "BTC"}); err != nil {
+			t.Fatalf("Subscribe: %v", err)
+		}
+		waitForValue(t, 5*time.Second, "the connector to redial after the drop", func() bool {
+			return calls.Load() >= 2
+		}, func() string { return fmt.Sprintf("%d dials", calls.Load()) })
+		if dials := calls.Load(); dials < 2 {
+			t.Fatalf("default: dials=%d, want the connector to redial (>= 2)", dials)
+		}
+	})
 }

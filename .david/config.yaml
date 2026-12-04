@@ -1,0 +1,11 @@
+schema_version: 1
+slug: "go-exchange-connector"
+name: "Go Exchange Connector"
+docs_root: "docs"
+release_branch: "main"
+active_card_statuses:
+  in_progress: "active"
+  todo: "active"
+approval_gates: []
+phases: []
+agents_md: "AGENTS.md"
