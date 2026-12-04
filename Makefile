@@ -9,10 +9,11 @@ GO_ENV  := GOMAXPROCS=2
 TESTP   ?= 2
 
 # Go applies -timeout per test binary. With the two wall-clock proofs now in the
-# acceptance lane, the slowest package here measured 5.5 s without -race on an
-# 8-core host (pkg/websocket), so 30 s is the owner's cap with ~5x headroom. A
+# acceptance lane, the slowest package here measured 5.4 s without -race on an
+# 8-core host (pkg/binance), so 30 s is the owner's cap with ~5.5x headroom. A
 # package that cannot finish in 30 s is not a unit test: shrink it or move it to
-# the soak/acceptance lane, never raise this.
+# the soak/acceptance lane, never raise this. `make lane-report` prints every
+# package's elapsed against this cap so a rise is visible.
 TIMEOUT ?= 30s
 
 # Chaos soak: the pkg/*/soak_test.go files are gated by CONNECTOR_SOAK=1 and
@@ -21,7 +22,7 @@ SOAK_SECONDS ?= 60
 
 BUILD_OUT ?= $(HOME)/.hermes/cache/scratch/go-exchange-connector-build
 
-.PHONY: help fmt-check vet test test-race acceptance soak build check
+.PHONY: help fmt-check vet test test-race lane-report acceptance soak build check
 
 help: ## Show this list of targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -36,6 +37,9 @@ vet: ## go vet ./... (GOMAXPROCS=2, -p 2)
 
 test: ## Default lane: uncached tests, no race, -timeout $(TIMEOUT) per package
 	$(GO_ENV) go test -count=1 -p $(TESTP) -timeout $(TIMEOUT) ./...
+
+lane-report: ## Default lane with per-package elapsed; exits non-zero if any package exceeds $(TIMEOUT)
+	@$(GO_ENV) bash scripts/lane-report.sh $(TIMEOUT)
 
 test-race: ## Race lane: uncached tests with -race (slow; run before a release)
 	$(GO_ENV) go test -count=1 -race -p $(TESTP) -timeout 300s ./...

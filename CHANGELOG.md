@@ -59,6 +59,13 @@ exported symbol is added, removed or changed, and the five migrated documents ar
   no longer asserts a wall clock. With the timing assertions out of its way, `race suite (linux)`
   (`make test-race`) is back in `gates.yml` as a job that is **not** a required context, and the
   branch-protection contexts keep their names.
+- The default lane is now measurable per package: `make lane-report` (via `scripts/lane-report.sh`)
+  runs the same `go test -count=1 -p 2 -timeout 30s ./...` with `-json`, prints every test package's
+  elapsed slowest first with a PASS/OVER marker against the 30 s per-binary cap, and exits non-zero
+  if any package exceeds it or the lane fails. Recorded baseline on `development` at `475630b`, 8-core
+  host, `GOMAXPROCS=2`, `-p 2`, warm build cache, host load average 8–12: 18.59 s / 15.98 s / 17.55 s
+  over three consecutive clean runs, slowest package `pkg/binance` at 5.41 s (5.5× under the 30 s
+  per-binary cap); `make check` 16–18 s, `make test-race` 43.9 s, `make acceptance` 16.4 s.
 
 ### Measured (2026-12-04, `8cc7a9b`, 8-core host, `GOMAXPROCS=2`, `-p 2`, nothing else running)
 

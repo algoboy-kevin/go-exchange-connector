@@ -77,29 +77,37 @@ david validate    # 0 problems
 david check       # 0 errors
 ```
 
-Individually: `make fmt-check`, `make vet`, `make test`, `make test-race`, `make acceptance`, `make soak`,
-`make build`. The build writes to `$HOME/.hermes/cache/scratch/go-exchange-connector-build`, never into the
+Individually: `make fmt-check`, `make vet`, `make test`, `make lane-report`, `make test-race`,
+`make acceptance`, `make soak`, `make build`. The build writes to `$HOME/.hermes/cache/scratch/go-exchange-connector-build`, never into the
 repository.
 
-Measured 2026-12-04 on the GEC-TESTLANE1 branch on this 8-core host with `GOMAXPROCS=2`, `-p 2`
-(`-p 1` for `make acceptance`), nothing else running; "cold" means after `go clean -cache`, "warm"
-means a second run on the same cache:
+Measured 2026-12-04 on `development` at `475630b` (GEC-SOAK1) on this 8-core host with
+`GOMAXPROCS=2`, `-p 2`, warm build cache. The host was carrying other work during the three
+default-lane runs (load average 8–12), so those are upper bounds, not a quiet-machine number:
 
 | lane | wall | note |
 |---|---|---|
-| `make check` (fmt-check, vet, test, build) | 57 s cold, 19–27 s warm | exit 0; 18 packages `ok`, 22 `no test files` |
-| `go vet -p 2 ./...` | 1 s warm | the cost of a cold run is the compile, not vet |
-| `make test` (default) | 17 s warm | 18 packages carry tests, 22 have none; slowest package `pkg/websocket` 5.3 s against the 30 s per-binary cap |
-| `make test-race` | 122 s cold, 38 s warm | 18 packages `ok`, 0 failures, no `DATA RACE` report |
-| `make acceptance` | 16 s | 2 packages, `-p 1`: `pkg/websocket` 6.1 s, `pkg/hyperliquid` 6.6 s |
-| `go build ./...` | 91 s cold, 0 s warm | cold build of the whole dependency graph |
+| `make test` (default) — three consecutive runs | 18.59 s, 15.98 s, 17.55 s | exit 0 each; 41 packages, 18 carry tests; slowest `pkg/binance` 5.22–5.41 s |
+| `make check` (fmt-check, vet, test, build) | 16–18 s | exit 0; warm non-race build cache |
+| `make test-race` | 43.9 s | 18 packages `ok`, 0 failures, no `DATA RACE` report |
+| `make acceptance` | 16.4 s | 2 packages, `-p 1`: `pkg/websocket` 6.1 s, `pkg/hyperliquid` 5.7 s |
 
-The audit behind those numbers: 0 subprocess uses in all the test files (no test compiles or runs a Go
-binary), no test contacts a real venue host, and the `time.Sleep` sites are settling windows or bounded
-polls rather than ordering. The two wall-clock measurements live in the **acceptance lane** now —
+One earlier run, the first after the worktree was created, measured 35.3 s and is not part of the
+three. One other run, under load, went red in `pkg/binance` on a test-side 5 s deadline (package
+10.8 s) and one in `pkg/polymarket`; both passed on re-run, and neither is covered by the 30 s cap,
+which is per binary.
+
+The 30 s cap is per test binary, not per lane. The slowest package is `pkg/binance` at 5.41 s, 5.5×
+under the cap; a package that cannot finish in 30 s is not a unit test — shrink it or move it to the
+soak/acceptance lane, never raise this. `make lane-report` runs the same lane with `-json`, prints
+every package's elapsed slowest first with a PASS/OVER marker, and exits non-zero if any package
+exceeds the cap, so a rising package is visible instead of inferred.
+
+The audit behind those numbers: 0 subprocess uses in the test files (no test compiles or runs a Go
+binary), and the wall-clock proofs live in the **acceptance lane** now —
 `pkg/websocket/reconnect_latency_acceptance_test.go` and `pkg/hyperliquid/subscribe_pacing_acceptance_test.go`,
-both `//go:build acceptance` — and they are the reconnect and pacing proofs. A change to them moves the
-measurement, never replaces it with a fake clock that measures nothing.
+both `//go:build acceptance`. A change to them moves the measurement, never replaces it with a fake
+clock that measures nothing.
 
 **The default lane tests logic only.** No `go build`/`go run` inside a test, no sleep-based ordering,
 no wall-clock assertion, no real venue hostname. Loopback fakes (`httptest.NewServer`, `net.Listen`
