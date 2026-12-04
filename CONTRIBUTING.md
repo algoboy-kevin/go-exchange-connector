@@ -77,31 +77,45 @@ david validate    # 0 problems
 david check       # 0 errors
 ```
 
-Individually: `make fmt-check`, `make vet`, `make test`, `make test-race`, `make soak`, `make build`.
-The build writes to `$HOME/.hermes/cache/scratch/go-exchange-connector-build`, never into the
+Individually: `make fmt-check`, `make vet`, `make test`, `make test-race`, `make acceptance`, `make soak`,
+`make build`. The build writes to `$HOME/.hermes/cache/scratch/go-exchange-connector-build`, never into the
 repository.
 
-Measured 2026-12-04 at `8cc7a9b` on an 8-core host with `GOMAXPROCS=2`, `-p 2`, nothing else running:
+Measured 2026-12-04 on the GEC-TESTLANE1 branch on this 8-core host with `GOMAXPROCS=2`, `-p 2`
+(`-p 1` for `make acceptance`), nothing else running; "cold" means after `go clean -cache`, "warm"
+means a second run on the same cache:
 
 | lane | wall | note |
 |---|---|---|
-| `go vet -p 2 ./...` | 11.4 s | |
-| `make test` (default) | 57.8 s | 18 packages carry tests, 22 have none; slowest package `pkg/hyperliquid` 7.5 s against the 30 s per-binary cap |
-| `make test-race` | 125.9 s | same packages with `-race`; **intermittently red and therefore not a CI gate** — see below |
-| `go build ./...` | 137.2 s | cold build of the dependency graph; a warm rebuild is seconds |
+| `make check` (fmt-check, vet, test, build) | 57 s cold, 19–27 s warm | exit 0; 18 packages `ok`, 22 `no test files` |
+| `go vet -p 2 ./...` | 1 s warm | the cost of a cold run is the compile, not vet |
+| `make test` (default) | 17 s warm | 18 packages carry tests, 22 have none; slowest package `pkg/websocket` 5.3 s against the 30 s per-binary cap |
+| `make test-race` | 122 s cold, 38 s warm | 18 packages `ok`, 0 failures, no `DATA RACE` report |
+| `make acceptance` | 16 s | 2 packages, `-p 1`: `pkg/websocket` 6.1 s, `pkg/hyperliquid` 6.6 s |
+| `go build ./...` | 91 s cold, 0 s warm | cold build of the whole dependency graph |
 
-The audit behind those numbers: 0 subprocess uses in all 85 test files (no test compiles or runs a Go
-binary), no test contacts a real venue host, and 115 `time.Sleep` sites that are settling windows or
-bounded polls rather than ordering. Two files assert a wall-clock measurement —
-`pkg/websocket/reconnect_latency_test.go` and the pacing block in `pkg/hyperliquid/subscribe_test.go`;
-those are the reconnect and pacing proofs, and the card that moves them to the acceptance lane must
-move the measurement with them, never replace it with a fake clock that measures nothing.
+The audit behind those numbers: 0 subprocess uses in all the test files (no test compiles or runs a Go
+binary), no test contacts a real venue host, and the `time.Sleep` sites are settling windows or bounded
+polls rather than ordering. The two wall-clock measurements live in the **acceptance lane** now —
+`pkg/websocket/reconnect_latency_acceptance_test.go` and `pkg/hyperliquid/subscribe_pacing_acceptance_test.go`,
+both `//go:build acceptance` — and they are the reconnect and pacing proofs. A change to them moves the
+measurement, never replaces it with a fake clock that measures nothing.
 
 **The default lane tests logic only.** No `go build`/`go run` inside a test, no sleep-based ordering,
 no wall-clock assertion, no real venue hostname. Loopback fakes (`httptest.NewServer`, `net.Listen`
 on `127.0.0.1`) are fine and are how the WebSocket, Hyperliquid, Binance and Polymarket suites drive
 their reconnect paths. `make test-race` is the slow lane: run it before a release or when the change
 touches concurrency in `pkg/websocket`, `internal/framestat` or a stream manager.
+
+**The acceptance lane is the wall-clock lane, and it is local.** `make acceptance` runs the
+`//go:build acceptance` tests in `pkg/websocket` and `pkg/hyperliquid` one package at a time
+(`-p 1`, 300 s per binary): the reconnect latency after a stable drop and the subscription pacing.
+They are not in `make check` and not a CI gate — they measure the scheduler of the host that runs
+them, and a runner is the noisiest host there is. Run `make acceptance` on the laptop when a change
+touches the reconnect loop, `MinStableConnectionMs`, `SubscribePaceMs` or the replay path, and quote
+its measured line in the PR. **A measurement is moved, never replaced:** if one of these proofs has
+to leave the default lane it moves intact, and it is never swapped for a fake clock that measures
+nothing.
 
 **Live checks are their own lane.** The `cmd/test_*` programs talk to real venues; each sends nothing
 unless `-live` is given, and mainnet also requires `-confirm-mainnet`. They are never part of `make
@@ -110,14 +124,16 @@ are gated by `CONNECTOR_SOAK=1` and skip themselves otherwise; `make soak` runs 
 `SOAK_SECONDS` (60 s by default), one package at a time.
 
 CI (`.github/workflows/gates.yml`) runs on every pull request into `development`, `main` or
-`wave/**`: `gofmt, vet, build`, then `full test suite (linux)` (`make test`), and on a PR into
-`development` the `david acceptance gate` job. Those first two job names are the branch-protection
-contexts. **The `-race` suite is not in CI** (owner instruction 2026-12-04): two files assert
-wall-clock latencies and fail intermittently under `-race` — at `8cc7a9b` the lane failed once and
-then passed twice on the same commit — so a runner cannot be required on it. It stays local
-(`make test-race`); card GEC-TESTLANE1 moves those assertions to the acceptance lane and restores the
-CI step in the same PR. Never loosen an assertion, skip a test or edit a gate to make it pass: a
-failing gate is a finding, and the report quotes the real output.
+`wave/**`: `gofmt, vet, build`, then `full test suite (linux)` (`make test`), then `race suite
+(linux)` (`make test-race`), and on a PR into `development` the `david acceptance gate` job. The
+first two job names are the branch-protection contexts. **`race suite (linux)` is back in CI but is
+not a required context**: it went away on 2026-12-04 because two files asserted wall-clock latencies
+that the detector made flaky, and it returns because those two measurements now live in the
+acceptance lane, tagged `acceptance` and not compiled by the race job. A race report is a finding a
+human must read, so the job is informational: the merge does not wait on it, and a red one is
+investigated, never silenced. `make acceptance` stays local; it is not a CI job at all. Never loosen
+an assertion, skip a test or edit a gate to make it pass: a failing gate is a finding, and the report
+quotes the real output.
 
 ## Live checks and secrets
 
@@ -187,7 +203,8 @@ managed block inside the frozen file.
 
 ## Release
 
-1. `make check`, `make test-race`, `david validate`, `david check` all clean on `development`.
+1. `make check`, `make test-race`, `make acceptance`, `david validate`, `david check` all clean on
+   `development` (the acceptance run is the wall-clock evidence for the release notes).
 2. Bump `Version` in `version.go` to the tag, and write the `CHANGELOG` section: what changed, the
    measured numbers, an **In scope not yet landed** block and a **Known limits at cut** block.
 3. `git tag vX.Y.Z`, merge `development` into `main`.

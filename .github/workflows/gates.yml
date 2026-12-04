@@ -55,16 +55,10 @@ jobs:
       - name: go build
         run: GOMAXPROCS=2 CGO_ENABLED=0 go build -p 2 ./...
 
-      # The -race suite is NOT here, by owner instruction 2026-12-04. Two test
-      # files assert wall-clock latencies (pkg/websocket/reconnect_latency_test.go,
-      # the pacing block in pkg/hyperliquid/subscribe_test.go) and under -race they
-      # fail intermittently: at 8cc7a9b the lane failed once (39 s, no failing
-      # package recorded in the tail) and then passed twice on the same commit.
-      # A required check that fails one run in three is worse than no check.
-      # Card GEC-TESTLANE1 moves those assertions to an acceptance lane; restore
-      # the race step in the same PR that lands it, never before.
-      #
-      # Local use meanwhile: `make test-race`.
+      # The -race suite lives in its own `race` job below. The two wall-clock
+      # proofs (reconnect latency, subscription pacing) are tagged `acceptance`
+      # and are no longer in the default lane, so `-race` no longer competes with
+      # a timing assertion.
 
       - name: workflow YAML is valid (actionlint)
         # Workflow files are code no Go test touches: a retired action runtime
@@ -94,6 +88,31 @@ jobs:
       # go invocation.
       - name: make test
         run: make test
+
+  # The -race suite is back in CI (card GEC-TESTLANE1): the two wall-clock
+  # proofs moved to the `acceptance` build tag, so the detector no longer races
+  # a latency assertion. It is NOT a required branch-protection context: a race
+  # report is a finding that needs a human, and a runner that flakes once in
+  # three would block every merge. `full` stays the required context.
+  race:
+    name: race suite (linux)
+    needs: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # make test-race is the lane the Makefile and CONTRIBUTING name, so the
+      # wrapper is proven, not only the raw go invocation.
+      - name: make test-race
+        run: make test-race
 
   acceptance:
     name: david acceptance gate

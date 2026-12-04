@@ -1,12 +1,19 @@
-package websocket
+//go:build acceptance
 
-// reconnect_latency_test.go MEASURES how long the reconnect loop takes to
+// reconnect_latency_acceptance_test.go MEASURES how long the reconnect loop takes to
 // redial after an established connection drops, then pins the fix: the loop
 // used to poll at ReconnectInterval, so a drop was redialled after a uniformly
 // random 0..interval wait (up to a full second with the common 1s setting).
 // The read loop now wakes the loop immediately when a connection that
 // outlived MinStableConnectionMs drops; short-lived (flapping) connections
 // keep the poll so their backoff is untouched.
+//
+// This file is in the acceptance lane (`//go:build acceptance`, `make
+// acceptance`), not the default lane: it asserts a wall-clock latency. The
+// measurement is the proof of the fix and is moved intact, never replaced by a
+// fake clock that would measure nothing.
+
+package websocket
 
 import (
 	"bufio"
