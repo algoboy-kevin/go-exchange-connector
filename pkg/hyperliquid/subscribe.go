@@ -15,6 +15,38 @@ import (
 // defaultManyAckTimeout is ManyOptions.AckTimeout when left zero.
 const defaultManyAckTimeout = 10 * time.Second
 
+// ackTimer is the stoppable deadline the SubscribeMany ack wait selects on.
+// The concrete value in production wraps *time.Timer; a test substitutes one
+// that records the requested duration and fires on demand, so the deadline
+// arithmetic is proven without measuring wall time.
+type ackTimer interface {
+	C() <-chan time.Time
+	Stop()
+}
+
+// realAckTimer adapts *time.Timer to ackTimer.
+type realAckTimer struct{ t *time.Timer }
+
+func (r realAckTimer) C() <-chan time.Time { return r.t.C }
+func (r realAckTimer) Stop()               { r.t.Stop() }
+
+// currentTime reads the ack-deadline clock. A hand-built hlConn (test fixture)
+// may leave the seam nil; fall back to the real clock then.
+func (c *hlConn) currentTime() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+// armAckTimer starts the ack deadline. A nil seam falls back to time.NewTimer.
+func (c *hlConn) armAckTimer(d time.Duration) ackTimer {
+	if c.newTimer != nil {
+		return c.newTimer(d)
+	}
+	return realAckTimer{t: time.NewTimer(d)}
+}
+
 // SubscriptionAck is one venue acknowledgement of a subscribe frame:
 //
 //	{"channel":"subscriptionResponse","data":{"method":"subscribe","subscription":{...}}}
@@ -157,7 +189,7 @@ sendLoop:
 		switch out {
 		case sendSent, sendAlreadySent:
 			sent = append(sent, sub)
-			lastSent = time.Now()
+			lastSent = c.currentTime()
 		case sendGone:
 			// Unsubscribed concurrently: no longer ours to report.
 			c.forgetAck(w, key)
@@ -178,13 +210,13 @@ sendLoop:
 	}
 
 	if len(sent) > 0 && retErr == nil {
-		deadline := time.NewTimer(time.Until(lastSent.Add(timeout)))
+		deadline := c.armAckTimer(lastSent.Add(timeout).Sub(c.currentTime()))
 		defer deadline.Stop()
 	waitLoop:
 		for !c.ackSettled(w) {
 			select {
 			case <-w.notify:
-			case <-deadline.C:
+			case <-deadline.C():
 				break waitLoop
 			case <-ctx.Done():
 				retErr = ctx.Err()
@@ -406,7 +438,7 @@ func (c *hlConn) sendSubscribe(ctx context.Context, want *connState, sub Subscri
 
 	err = c.writeFrame(ctx, st.conn, data)
 	if gap > 0 {
-		c.sm.lastSend = time.Now()
+		c.sm.lastSend = c.currentTime()
 	}
 	if err != nil {
 		c.mu.Lock()

@@ -381,30 +381,76 @@ func TestSubscribeManyTimeout(t *testing.T) {
 		return venueAck(sub)
 	}
 	v := newFakeVenue(t, reply, nil)
-	h, _ := newLiveHL(t, v.url, 0)
+	h, log := newLiveHL(t, v.url, 0)
+
+	// Drive the ack deadline from a fake clock: the wait must arm exactly
+	// AckTimeout after the last frame and end when that timer fires. Nothing
+	// here measures a duration — the acceptance lane owns the real-latency
+	// proof.
+	base := time.Unix(1700000000, 0)
+	timer := &manualAckTimer{armed: make(chan time.Duration, 1)}
+	h.conn.now = func() time.Time { return base }
+	h.conn.newTimer = func(d time.Duration) ackTimer {
+		timer.ch = make(chan time.Time, 1)
+		timer.armed <- d // publishes d and ch to the test goroutine
+		return timer
+	}
 	startHL(t, h)
 
-	start := time.Now()
-	rep, err := h.SubscribeMany(context.Background(),
-		[]Subscription{{Type: ChannelTrades, Coin: "BTC"}, silent, {Type: ChannelTrades, Coin: "ETH"}},
-		ManyOptions{AckTimeout: 150 * time.Millisecond})
-	elapsed := time.Since(start)
-	if err != nil {
-		t.Fatalf("SubscribeMany: %v", err)
+	type result struct {
+		rep *SubscribeReport
+		err error
 	}
+	done := make(chan result, 1)
+	go func() {
+		rep, err := h.SubscribeMany(context.Background(),
+			[]Subscription{{Type: ChannelTrades, Coin: "BTC"}, silent, {Type: ChannelTrades, Coin: "ETH"}},
+			ManyOptions{AckTimeout: 150 * time.Millisecond})
+		done <- result{rep, err}
+	}()
+
+	// Both answerable subscriptions are acked; the silent one keeps the call
+	// waiting on the deadline, so the report cannot have been produced yet.
+	waitFor(t, 2*time.Second, "the two acks", func() bool { return len(log.ackList()) == 2 })
+	select {
+	case got := <-done:
+		t.Fatalf("SubscribeMany returned before the ack deadline fired: %+v", got.rep)
+	default:
+	}
+	var armed time.Duration
+	select {
+	case armed = <-timer.armed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the ack deadline was never armed")
+	}
+	if armed != 150*time.Millisecond {
+		t.Fatalf("ack deadline armed for %v, want exactly the 150ms AckTimeout after the last frame", armed)
+	}
+
+	timer.ch <- base.Add(armed) // fire the deadline
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("SubscribeMany: %v", got.err)
+	}
+	rep := got.rep
 	if len(rep.Unconfirmed) != 1 || rep.Unconfirmed[0].Key() != silent.Key() {
 		t.Fatalf("unconfirmed = %v, want [%s]", keysOf(rep.Unconfirmed), silent.Key())
 	}
 	if len(rep.Acked) != 2 {
 		t.Errorf("acked = %v, want 2", keysOf(rep.Acked))
 	}
-	if elapsed < 150*time.Millisecond {
-		t.Errorf("returned after %v, before the 150ms AckTimeout", elapsed)
-	}
-	if elapsed > time.Second {
-		t.Errorf("returned after %v, want promptly after the 150ms AckTimeout", elapsed)
-	}
 }
+
+// manualAckTimer is an ackTimer the test arms and fires itself. armed receives
+// the duration SubscribeMany asked for, so the assertion is on the deadline
+// arithmetic, not on elapsed wall time.
+type manualAckTimer struct {
+	armed chan time.Duration
+	ch    chan time.Time
+}
+
+func (m *manualAckTimer) C() <-chan time.Time { return m.ch }
+func (m *manualAckTimer) Stop()               {}
 
 func TestSubscribeManyDeferredBeforeStart(t *testing.T) {
 	v := newFakeVenue(t, nil, nil)

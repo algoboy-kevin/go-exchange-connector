@@ -671,6 +671,13 @@ type hlConn struct {
 	// sent set + paced replay, the shared pacing gate and the ack trackers
 	// (subscribe.go).
 	sm subState
+
+	// now and newTimer are the ack-deadline clock seam for SubscribeMany
+	// (subscribe.go). newHLConn sets them to time.Now and a *time.Timer; a
+	// test in this package replaces them before Start so the deadline
+	// arithmetic is asserted without measuring wall time.
+	now      func() time.Time
+	newTimer func(time.Duration) ackTimer
 }
 
 // frame is a raw venue frame plus the local receive time. rx is sampled on the
@@ -696,6 +703,8 @@ func newHLConn(owner *WSHyperliquid) *hlConn {
 		eventCh:       make(chan frame, owner.opts.EventQueueSize),
 	}
 	c.fa.queueCap = owner.opts.EventQueueSize
+	c.now = time.Now
+	c.newTimer = func(d time.Duration) ackTimer { return realAckTimer{t: time.NewTimer(d)} }
 	// ShouldConnect only gates the reconnect loop: with nothing subscribed
 	// there is no reason to re-dial after a drop.
 	c.ShouldConnect = func() bool {

@@ -216,6 +216,19 @@ type seriesCache struct {
 	mu      sync.Mutex
 	ttl     time.Duration // 0 = seriesCacheTTL (tests may shorten it)
 	entries map[string]seriesCacheEntry
+
+	// now is the clock TTL expiry is judged against. New sets it from the
+	// connector's Now seam (see connector.New); nil falls back to time.Now.
+	now func() time.Time
+}
+
+// timeNow reads the cache clock, falling back to the real clock when the
+// connector was built without the seam.
+func (c *seriesCache) timeNow() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 func (c *seriesCache) lookup(slug string) ([]connector.GammaSeries, bool) {
@@ -226,7 +239,7 @@ func (c *seriesCache) lookup(slug string) ([]connector.GammaSeries, bool) {
 	if !ok {
 		return nil, false
 	}
-	if time.Now().After(entry.expiresAt) {
+	if c.timeNow().After(entry.expiresAt) {
 		delete(c.entries, slug)
 		return nil, false
 	}
@@ -247,7 +260,7 @@ func (c *seriesCache) store(slug string, series []connector.GammaSeries) {
 	}
 	c.entries[slug] = seriesCacheEntry{
 		series:    cloneSeries(series),
-		expiresAt: time.Now().Add(ttl),
+		expiresAt: c.timeNow().Add(ttl),
 	}
 }
 
