@@ -6,7 +6,7 @@ summary: 'Per-exchange readiness and the verification status table: which capabi
 state: current
 links: []
 body: |
-  _Migrated into the david workspace from `docs/EXCHANGE_AUDIT.md` on 2026-12-04 (repo-standard bootstrap, card GEC-PM-BOOTSTRAP). Content unchanged apart from this line and the front matter._
+  _Migrated into the david workspace from `docs/EXCHANGE_AUDIT.md` on 2026-12-04 (repo-standard bootstrap, card GEC-PM-BOOTSTRAP). Content unchanged apart from this line and the front matter; the 2026-12-04 verification table below was added later (card GEC-STATE1)._
 
   # Exchange connector audit (per exchange)
 
@@ -131,6 +131,45 @@ body: |
   | Binance futures mainnet signed reads + private WS | f3717c4 | L1; execution blocked | mainnet | reads/WS passed; order rejected -2019, none accepted |
   | Binance spot mainnet account/open-order reads | f3717c4 | L1; execution blocked | mainnet | signed reads passed; 0.35720904 USDT below planned ~7.05 USDT; no placement |
   | Polymarket execution | — | not run | — | out of scope for this run |
+
+  ## Verification status (2026-12-04, ff7e175)
+
+  Card GEC-STATE1. Re-read against the tree at `ff7e175` (`development`, `main` = `v0.11.0`). The
+  L0–L4 levels above say what was observed on 2026-11-05; this table says what the current tree can
+  still prove. A run against an `httptest`/loopback fake server is **not** live acceptance, and "no
+  evidence found" is a result, not a gap to be filled with an assumption.
+
+  | Claim | Status | Evidence | Note |
+  |---|---|---|---|
+  | `pkg/aster/futures` is a working client, not a skeleton | verified-offline | `pkg/aster/futures/futures.go:79` (`New`), `:104` (`NewUserStream`), `:123` (`MarketOptions`); 129 LOC plus 214 LOC of tests | A thin configuration layer over `pkg/binance/futures`: signing, order/batch/cancel and the user stream are the shared client's code. Seven tests, all `httptest`/loopback — signed `POST /fapi/v1/order` shape (`futures_test.go:85`), local batch caps (`:111`), `/ws/<listenKey>` dial (`:204`). None of them proves the Aster venue. |
+  | Aster is wired into a shipped consumer | verified-offline | `go-mm-driver/app/venues.go:129` (`binance.AsterProfile()`), `:136` (`WithAsterAccount`); `go-mm-driver/venue/binance/profile.go:63`; in-repo caller `cmd/test_aster_orders/main.go:578` | go-mm-driver's venue switch constructs the Aster profile and account wrapper, so this is not only a probe command. The profile refuses a testnet network (`profile.go:66-68`), matching the mainnet-only tool. Nothing proves an Aster order reached the venue. |
+  | BN-perp L2 place/cancel and matching WS events on `demo-fapi` | not-verified | Claim at "Latest Binance validation" above and table row `f3717c4`; no run log, transcript or artifact anywhere in the tree | The 2026-11-05 numbers (3 orders CANCELED, executedQty 0, 142.0/206.9 ms, N=1) are a written record only. Not re-run from this host: no network dial is permitted for this card, Binance is geo-blocked from here (card context), and no `BINANCE_*` key is present (zero matching environment variables). Offline coverage `pkg/binance/futures/*_test.go` (35 tests, `httptest`) proves signing, routes and payload shapes. |
+  | BN-spot L2 LIMIT_MAKER place/cancel on Demo (`testnet` alias) | not-verified | Claim at table row `bfe375e`; same absence of an artifact | Same boundary: order 80473354479 and 91.5/94.8 ms are a 2026-11-05 record. Offline coverage `pkg/binance/spot/*_test.go` (29 tests, `httptest`) proves the client's signing and event decoding, not a venue round trip. |
+  | Polymarket order entry | code-only | `pkg/polymarket/connector.go:748` (`PlaceLimitOrders`), `:741` doc comment | No repository test exercises it; the only caller is `cmd/test_ws`, which has no `-live` flag (`cmd/test_ws/main.go:78-84`) and places a real CLOB order once its environment is set. Finding 1 above still stands unchanged. |
+  | Hyperliquid batch cap 50 | code-only | `pkg/contract/hladapter/adapter.go:19-25` (`maxBatch`), enforced at `:169` and `:226` | The source comment is explicit: "LOCAL cap, UNVERIFIED … Do not treat 50 as a venue limit." The only test (`pkg/contract/hladapter/adapter_test.go:101`) asserts that 51 local requests are refused before any send; it proves nothing about the venue. The gap entry below is correct as written. |
+  | go-collector builds against this module | verified-offline | `go-collector/go.mod:15` — `replace github.com/algoboy-kevin/go-exchange-connector => ../go-exchange-connector` | It is a path replace, not a module-proxy pin at the declared `v0.7.3` (`:7`). The `// TEMP` comment at `:12-14` says "drop after pushing tag v0.7.3"; that tag is still unpushed, so the replace is still load-bearing. It resolves the sibling checkout, which is at `development@475630b` (three PRs behind `ff7e175`). |
+  | go-mm-driver pins the module by tag | verified-offline | `go-mm-driver/go.mod:7` — `github.com/algoboy-kevin/go-exchange-connector v0.9.0` | A real tag, no `replace` directive, no pseudo-version. Two tags behind `v0.11.0`. |
+  | `v0.11.0` is tagged and pushed | verified-offline | `git ls-remote --tags origin 'refs/tags/v0.11*'` -> `77e71fc refs/tags/v0.11.0`, peeled `bd75de1` = `origin/main` | Git evidence, not a venue run. A plain `ls-remote --tags origin` piped to `tail -5` is misleading: tag names sort lexicographically, so `v0.10.0` and `v0.11.0` sit above the `v0.6`–`v0.9` block and fall off the tail. |
+  | Every local tag is pushed | not-verified (refuted) | Local tags minus remote tags: `v0.7.3` (`91a1cbc`), `v0.8.0` (`36fd3c3`) | Two unpushed tags. `v0.7.3` is the one the collector's TEMP comment waits on, which is why the replace survived. |
+
+  ## Superseded claims (quoted)
+
+  The status section this table replaces lived in `AGENTS.md` as "Current state (update every
+  session)", last written at `v0.8.1` (2026-10-11) and removed by the `david` bootstrap (`8448dff`).
+  Quoting the old wording, because two statements are false and one is only half right:
+
+  - "branch `feat/mm-exec` (from feat/reconnect-market, local, NOT pushed)" — superseded:
+    `origin/feat/mm-exec` exists today (`git branch -r`).
+  - "main = ff51b8a (v0.7.2)" — superseded: `origin/main` is `bd75de1`, tagged `v0.11.0`.
+  - "go-collector's TEMP replace points here, so it now builds against this branch" — superseded in
+    part: the replace remains (`go-collector/go.mod:15`) but resolves the sibling working copy, now
+    `development@475630b`, so it no longer builds that branch.
+  - "commit 91a1cbc, local tag v0.7.3, NOT pushed" — still true: `v0.7.3` is absent from
+    `git ls-remote --tags origin` today.
+
+  Within this document, one row is also superseded: `| Polymarket execution | — | not run | — | out of
+  scope for this run |` — order entry now exists (`pkg/polymarket/connector.go:748`) and is
+  code-only, not absent.
 
   **Remaining validation gaps (per venue)**
   - Fee tiers beyond the observed fees above. Only one fill per side was observed.

@@ -12,7 +12,7 @@ body: |
 
   ## Spot Demo validation — November 5, 2026
 
-  BN-spot `testnet` (project alias for Demo Mode): **P / L2** for single post-only LIMIT_MAKER place, cancel by client id, open-order/account reads, order query and WS executionReport NEW/CANCELED. One approximately 7 USDT BTCUSDT order was independently verified canceled, executed quantity zero, no open orders left. Existing demo credentials worked. Optional server-side subscription filtering returned -1104, so the checker omits it and filters callbacks locally. No new mainnet order run, fills, batch or soak claim. Historical no-run/blocked notes below predate this successful rerun; see EXCHANGE_AUDIT.md for evidence.
+  BN-spot `testnet` (project alias for Demo Mode): **P / L2** for single post-only LIMIT_MAKER place, cancel by client id, open-order/account reads, order query and WS executionReport NEW/CANCELED. One approximately 7 USDT BTCUSDT order was independently verified canceled, executed quantity zero, no open orders left. Existing demo credentials worked. Optional server-side subscription filtering returned -1104, so the checker omits it and filters callbacks locally. No new mainnet order run, fills, batch or soak claim. Historical no-run/blocked notes below predate this successful rerun; see `DOC2-exchange-audit.md` for the evidence and its 2026-12-04 re-check.
 
   ## Binance spot "testnet" remap — 2026-11-05 (historical implementation checkpoint)
 
@@ -24,7 +24,7 @@ body: |
   - BN-perp: place single, place batch (2), cancel by client id and batch cancel, open-order reads, and matching NEW/CANCELED user-stream events are **P on testnet only (L2)**. Three order-status queries confirmed canceled with zero executed quantity. Mainnet signed reads and user-stream connection worked, but an order was rejected for insufficient margin (-2019); mainnet execution is not proven.
   - BN-spot: Demo (`testnet` alias) place/cancel and WS events passed at L2 (`bfe375e`). Mainnet signed reads passed but placement remains blocked by insufficient USDT. Initial -2015 targeted legacy Spot Testnet, not Demo Mode.
   - Futures checker uses the proven path-style private stream `/private/ws/<listenKey>` via `KeyInPath: true`; the query URL returned 404. Native default remains query-style for backward compatibility, so configure this explicitly in other consumers.
-  - All requested runs used verified EC2 egress. Full detail and the historical evidence boundary are in `EXCHANGE_AUDIT.md`.
+  - All requested runs used verified EC2 egress. Full detail and the historical evidence boundary are in `DOC2-exchange-audit.md`.
 
   Helicopter view of operations per venue and market, for the shared-contract design.
   Built 2026-11-05 from the docs hub (`exchange-docs-hub/catalog.json`, 20 sources). Every
@@ -53,6 +53,14 @@ body: |
   | **X** | not offered by this venue/market in the docs checked |
   | **?** | not verified: docs silent, ambiguous, or not in the checked text |
 
+  Legend for what a cell's letter is worth (2026-12-04, `ff7e175`): `P` records a past observation at
+  the network and level named beside it — not a property of today's tree. The claim-by-claim status
+  table, with evidence, is in `DOC2-exchange-audit.md` § "Verification status (2026-12-04, ff7e175)":
+  Aster is `verified-offline` at best (httptest only), Binance's `P L2` cells are `not-verified`
+  (their run output is not in the repo and cannot be re-run from this host), and Polymarket order
+  entry is `code-only` (no test; `cmd/test_ws` is ungated). `R` means implemented here and says
+  nothing about the order path being exercised.
+
   ## Coverage limits
 
   - HL and AS `llms-full.txt` are part 1 only. Cells depending on later pages are `?`.
@@ -77,11 +85,11 @@ body: |
   | Operation | Contract | HL-perp | HL-spot | BN-perp | BN-spot | AS-perp | AS-spot | PM-clob | PM-perp |
   |---|---|---|---|---|---|---|---|---|---|
   | Place single limit | `PlaceOrder` | R `Place` | D (same action) | P L2 `NewOrder` (perp testnet) | P L2 LIMIT_MAKER (Demo) | R `NewOrder` | D `POST /api/v3/order` | R `PlaceLimitOrders` | ? (REST `api.perpetuals`) |
-  | Place batch | `PlaceOrders` | R (one action) | D | P L2 `BatchOrders` (2 tested) | R sequential adapter, cap 5; no native batch | R `BatchOrders` (max 5) | X (not in endpoint list) | R (loop; CLOB has `PostOrders`) | ? |
+  | Place batch | `PlaceOrders` | R (one action; the 50 cap is the adapter's local `maxBatch`, venue limit unverified) | D | P L2 `BatchOrders` (2 tested) | R sequential adapter, cap 5; no native batch | R `BatchOrders` (max 5) | X (not in endpoint list) | R (loop; CLOB has `PostOrders`) | ? |
   | Place market | `PlaceMarketOrder` | ? | ? | ? | D | ? | D (`MARKET`, `quoteOrderQty`) | R | ? |
   | Cancel by exchange id | `CancelOrder` | R `CancelByOid` | D | R `CancelOrderByID` | R `CancelOrder` | R inherited shared client; Aster untested | D `DELETE /api/v3/order` | R `CancelOrders` | ? |
   | Cancel by client id | `CancelOrder` (ref) | R `CancelByCloid` | D | P L2 `CancelOrder` (perp testnet) | P L2 `CancelOrder` (Demo) | R `CancelOrder` | D (`newClientOrderId`) | ? | ? |
-  | Cancel batch | `CancelOrders` | R (slice) | D | P L2 `CancelBatch` (2 tested) | R sequential adapter, cap 5; no native batch | R `CancelBatch` (max 10) | X | R | ? |
+  | Cancel batch | `CancelOrders` | R (slice; same local 50 cap, venue limit unverified) | D | P L2 `CancelBatch` (2 tested) | R sequential adapter, cap 5; no native batch | R `CancelBatch` (max 10) | X | R | ? |
   | Cancel all on a symbol | `CancelAll` | ? | ? | R `CancelAll` | R `CancelAll` | R `CancelAll` | X | D `cancel-all` | ? |
   | Amend / modify | `Amend` | D `modify`, `batchModify` | D | ? | D `order.amend.keepPriority` | ? | X | ? | ? |
   | Cancel-replace (atomic) | `CancelReplace` | ? | ? | ? | D `order.cancelReplace` | ? | X | ? | ? |
@@ -189,6 +197,7 @@ body: |
   - AS-perp `R` cells mean implemented and unit-tested only. `P` cells (market WS subscribe, book, trades) were seen live in a read-only 20 s probe. No AS-perp order operation has run against the venue.
   - AS-perp reuses `pkg/binance/futures` through configuration; a Binance-side change can therefore change Aster behaviour. Both packages' tests must pass together.
   - AS-perp cancel/get by exchange id are inherited implementation (`R`, no Aster live validation). Balances, fees and REST fills remain `D` or `?`. AS-spot is not started.
+  - "Testnet exists" above is a documentation fact, not a supported configuration downstream: go-mm-driver's `AsterProfile` refuses any testnet network by owner statement (`go-mm-driver/venue/binance/profile.go:66-68`), and this repo's `cmd/test_aster_orders` is mainnet-only.
 
   ## Notes: Binance perps and spot (2026-11-05)
 
