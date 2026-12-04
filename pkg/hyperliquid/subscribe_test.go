@@ -221,6 +221,38 @@ func waitFor(t *testing.T, timeout time.Duration, what string, cond func() bool)
 	}
 }
 
+// waitForValue is waitFor with the observed value in its timeout message: a
+// poll that never settles fails naming the number it last saw, so the failure
+// says what happened instead of only which condition timed out.
+func waitForValue(t *testing.T, timeout time.Duration, what string, cond func() bool, observed func() string) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after %v waiting for %s (observed %s)", timeout, what, observed())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// pollQuiet holds for `window` while n() must not change, and returns the
+// value it settled on. It replaces "sleep, then assert": a send that lands
+// after the observation is caught on the next sample, and the caller's exact
+// assertion then fails naming the count observed. An absence cannot be polled
+// for, so the window is the deadline and it is explicit here rather than an
+// unlabelled Sleep in the test body.
+func pollQuiet(window time.Duration, n func() int) int {
+	deadline := time.Now().Add(window)
+	last := n()
+	for time.Now().Before(deadline) {
+		if cur := n(); cur != last {
+			return cur
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return n()
+}
+
 func tradeSubs(n int) []Subscription {
 	out := make([]Subscription, n)
 	for i := range out {
@@ -429,8 +461,13 @@ func TestSubscribeManySkipped(t *testing.T) {
 		t.Fatalf("duplicate-in-call report = %+v, %v", rep, err)
 	}
 
-	time.Sleep(100 * time.Millisecond)
-	if got := len(v.subscribes(-1)); got != before+1 {
+	// The DUP subscribe is the only frame this call may send. Wait for it, then
+	// hold a bounded window: a frame for a skipped subscription grows the count
+	// and the exact assertion below fails naming what it saw.
+	waitForValue(t, 2*time.Second, "the DUP subscribe frame", func() bool {
+		return len(v.subscribes(-1)) >= before+1
+	}, func() string { return fmt.Sprintf("%d venue frames", len(v.subscribes(-1))) })
+	if got := pollQuiet(100*time.Millisecond, func() int { return len(v.subscribes(-1)) }); got != before+1 {
 		t.Errorf("venue frames = %d, want %d (no frame for skipped subs)", got, before+1)
 	}
 }
@@ -491,11 +528,13 @@ func TestStopCancelsReplay(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("replay goroutine still running after Stop")
 	}
-	n := len(v.subscribes(-1))
+	// Bounded settle: frames already in flight land at the venue, then the count
+	// must stop growing. pollQuiet returns the count it settled on, so a frame
+	// that slips out after Stop fails the exact comparison below.
+	n := pollQuiet(200*time.Millisecond, func() int { return len(v.subscribes(-1)) })
 	if n >= 20 {
 		t.Fatalf("replay finished (%d frames) before Stop; test is not exercising cancellation", n)
 	}
-	time.Sleep(200 * time.Millisecond)
 	if got := len(v.subscribes(-1)); got != n {
 		t.Errorf("venue got %d frames after Stop (had %d)", got, n)
 	}
@@ -543,8 +582,7 @@ func TestSubscribeManyCtxCancelDefers(t *testing.T) {
 	if n := len(h.Subscriptions()); n != 10 {
 		t.Errorf("registry = %d subs, want all 10 still registered", n)
 	}
-	time.Sleep(150 * time.Millisecond)
-	if got := len(v.subscribes(0)); got >= 10 {
+	if got := pollQuiet(150*time.Millisecond, func() int { return len(v.subscribes(0)) }); got >= 10 {
 		t.Errorf("venue got %d frames on the connection; cancel did not stop sending", got)
 	}
 }

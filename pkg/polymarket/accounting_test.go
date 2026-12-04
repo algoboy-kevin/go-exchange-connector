@@ -131,6 +131,22 @@ func waitForMarket(t *testing.T, what string, timeout time.Duration, cond func()
 	t.Fatalf("timed out after %v waiting for %s", timeout, what)
 }
 
+// pollQuietMarket holds for `window` while n() must not change, and returns the
+// value it settled on. It replaces "sleep, then assert": a connection opened
+// after the observation is caught on the next sample and the caller's exact
+// assertion fails naming the count observed.
+func pollQuietMarket(window time.Duration, n func() int) int {
+	deadline := time.Now().Add(window)
+	last := n()
+	for time.Now().Before(deadline) {
+		if cur := n(); cur != last {
+			return cur
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return n()
+}
+
 // startMarketLoopback starts a market WS against the loopback venue with a
 // single dispatcher worker (so "the dispatcher is stalled" is well defined) and
 // the given queue depth.
@@ -513,11 +529,12 @@ func TestMarketReconnectOnDropRebuildsBook(t *testing.T) {
 	waitForMarket(t, "the reconnect", 10*time.Second, func() bool { return v.numConns() >= 2 && len(v.handshakes()) >= 2 })
 	waitForMarket(t, "the drop to be counted", 5*time.Second, func() bool { return pm.Stats().FramesDropped > 0 })
 
-	// Exactly one reconnect per episode: no third connection appears while the
-	// 10s window is open, even though drops keep happening.
+	// Exactly one reconnect per episode: no third connection may appear while
+	// the 10s window is open, even though drops keep happening. The window here
+	// is a bounded quiet hold, so a reconnect loop shows up as a growing count
+	// that the assertion below names.
 	droppedAfterReconnect := pm.Stats().FramesDropped
-	time.Sleep(300 * time.Millisecond)
-	if n := v.numConns(); n != 2 {
+	if n := pollQuietMarket(300*time.Millisecond, func() int { return v.numConns() }); n != 2 {
 		t.Errorf("connections after one overload episode = %d, want exactly 2 (one reconnect, not a loop)", n)
 	}
 	if s := pm.Stats(); s.FramesDropped != droppedAfterReconnect && v.numConns() != 2 {
