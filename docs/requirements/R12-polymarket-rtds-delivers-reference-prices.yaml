@@ -1,0 +1,52 @@
+id: R12
+title: "Polymarket RTDS delivers reference prices, snapshots and TWAP windows"
+statement: "The RTDS client subscribes to Binance, Chainlink and equity price topics, decodes updates and snapshots into typed events with the correct price representation, and isolates TWAP windows and unsubscribed symbols."
+rationale: "Chainlink's `full_accuracy_value` is a 1e18-scaled integer; using it as a price is off by eighteen orders of magnitude."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F5]
+needs: []
+blocked: false
+criteria:
+  - id: R12.1
+    text: "a Binance update decodes to a crypto price event"
+    state: passed
+    evidence: '"if ev.Symbol != "BTCUSDT" || ev.Source != "binance" || ev.Price != "76578.37804472372" {" -- pkg/polymarket/rtds_test.go:92'
+    evidence_level: unit
+  - id: R12.2
+    text: "a Chainlink update uses the numeric value, not the scaled integer"
+    state: passed
+    evidence: '"if ev.Price != "2434.24334265" {" -- pkg/polymarket/rtds_test.go:119'
+    evidence_level: unit
+  - id: R12.3
+    text: "a snapshot decodes into ordered points"
+    state: passed
+    evidence: '"if ev.Source != "chainlink" || ev.Symbol != "eth/usd" || len(ev.Points) != 2 {" -- pkg/polymarket/rtds_test.go:139'
+    evidence_level: unit
+  - id: R12.4
+    text: "a 30 s TWAP frame is not delivered to a 60 s subscription"
+    state: passed
+    evidence: '"if len(*got) != 0 {" -- pkg/polymarket/rtds_test.go:199'
+    evidence_level: unit
+  - id: R12.5
+    text: "the subscribe frame has the documented topic/filter shape"
+    state: passed
+    evidence: '"if string(data) != want {" -- pkg/polymarket/rtds_test.go:36'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  Topics: `crypto_prices` (Binance, broadcast), `crypto_prices_chainlink` (one
+  filtered entry per feed), `equity_prices`, and
+  `crypto_prices_twap_sixty` / `_thirty`. Updates become `CryptoPriceEvent`,
+  snapshots become `PriceSnapshotEvent`.
+
+  ## Rationale
+
+  RTDS is the reference price for Polymarket market making; a scaled-integer
+  price would make every quote absurd.
+
+  ## Acceptance
+
+  Table tests over recorded RTDS frames plus the subscription JSON shape.

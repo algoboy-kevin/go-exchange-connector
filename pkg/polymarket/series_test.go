@@ -179,19 +179,29 @@ func TestGetSeriesCacheExpires(t *testing.T) {
 	srv, rec := newGammaServer(seriesBody)
 	defer srv.Close()
 
-	conn := newSeriesTestConnector(srv.URL)
-	conn.series.ttl = time.Millisecond
+	// A virtual clock: the first fetch caches at T, T+59m is still inside the
+	// one-hour TTL, T+61m is past it. No sleep is involved.
+	now := time.Unix(1700000000, 0)
+	conn := New(false, Config{GammaAPIURL: srv.URL}, func() time.Time { return now })
+	conn.series.ttl = time.Hour
 
 	if _, err := conn.GetSeries(context.Background(), "btc-up-or-down-daily"); err != nil {
 		t.Fatalf("GetSeries: %v", err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	now = now.Add(59 * time.Minute)
+	if _, err := conn.GetSeries(context.Background(), "btc-up-or-down-daily"); err != nil {
+		t.Fatalf("GetSeries (inside TTL): %v", err)
+	}
+	if rec.count() != 1 {
+		t.Fatalf("requests = %d at T+59m, want 1 (still cached)", rec.count())
+	}
+
+	now = now.Add(2 * time.Minute) // T+61m
 	if _, err := conn.GetSeries(context.Background(), "btc-up-or-down-daily"); err != nil {
 		t.Fatalf("GetSeries (expired): %v", err)
 	}
-
 	if rec.count() != 2 {
-		t.Errorf("requests = %d, want 2 (entry expired)", rec.count())
+		t.Errorf("requests = %d at T+61m, want 2 (entry expired)", rec.count())
 	}
 }
 

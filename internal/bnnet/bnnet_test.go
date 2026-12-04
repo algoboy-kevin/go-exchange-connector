@@ -2,44 +2,27 @@ package bnnet
 
 import "testing"
 
-func TestResolve(t *testing.T) {
+// TestResolveReadsTheRealEnvironment is the only test in this package that
+// touches the process environment, and it has to stay that way: it is the
+// test that proves the exported Resolve feeds os.Getenv rather than a fixed
+// lookup. A resolver backed by a test-only table would pass every contract
+// assertion in endpoints_contract_test.go and still read no keys in
+// production. That is why it is env-bound.
+//
+// The environment setter is process-global, so this test cannot run in
+// parallel; the package has no parallel tests today and none of these need
+// to be concurrent. It binds one variable on purpose: the point is that the
+// environment reaches the resolver. The missing-key order and the rest of
+// the key matrix belong to the contract test, which seeds them through
+// resolve instead of the process environment.
+func TestResolveReadsTheRealEnvironment(t *testing.T) {
 	t.Setenv("BINANCE_SPOT_TESTNET_API_KEY", "k")
-	t.Setenv("BINANCE_SPOT_TESTNET_API_SECRET", "")
-	e, err := Resolve("spot", "testnet")
+
+	e, err := Resolve(Spot, "testnet")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.RESTURL != "https://demo-api.binance.com" || e.KeyVar != "BINANCE_SPOT_TESTNET_API_KEY" || e.Key != "k" {
-		t.Errorf("env = %+v", e)
-	}
-	if e.WSAPIURL != "wss://demo-ws-api.binance.com/ws-api/v3" {
-		t.Errorf("spot testnet WSAPIURL = %q", e.WSAPIURL)
-	}
-	if e.WSURL != "wss://demo-stream.binance.com" {
-		t.Errorf("spot testnet WSURL = %q", e.WSURL)
-	}
-	if e.SecretVar != "BINANCE_SPOT_TESTNET_API_SECRET" {
-		t.Errorf("SecretVar = %q", e.SecretVar)
-	}
-	if e.MissingVar() != "BINANCE_SPOT_TESTNET_API_SECRET" {
-		t.Errorf("MissingVar = %q", e.MissingVar())
-	}
-	f, _ := Resolve("futures", "mainnet")
-	if f.RESTURL != "https://fapi.binance.com" || f.KeyVar != "BINANCE_FUTURES_MAINNET_API_KEY" || f.Key != "" {
-		t.Errorf("futures mainnet = %+v", f)
-	}
-	sm, _ := Resolve("spot", "mainnet")
-	if sm.RESTURL != "https://api.binance.com" || sm.WSAPIURL != "wss://ws-api.binance.com:443/ws-api/v3" || sm.WSURL != "wss://stream.binance.com:9443" {
-		t.Errorf("spot mainnet = %+v", sm)
-	}
-	ft, _ := Resolve("futures", "testnet")
-	if ft.RESTURL != "https://demo-fapi.binance.com" || ft.WSAPIURL != "wss://testnet.binancefuture.com/ws-fapi/v1" {
-		t.Errorf("futures testnet = %+v", ft)
-	}
-	if _, err := Resolve("spot", "devnet"); err == nil {
-		t.Error("unknown network accepted")
-	}
-	if _, err := Resolve("margin", "testnet"); err == nil {
-		t.Error("unknown market accepted")
+	if e.Key != "k" {
+		t.Errorf("Key = %q, want the value from the environment", e.Key)
 	}
 }

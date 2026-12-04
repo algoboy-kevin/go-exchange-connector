@@ -1,0 +1,52 @@
+id: R11
+title: "Aster perps reuse the Binance futures client with venue-specific routing"
+statement: "Aster perps are configuration over the Binance futures client: Aster hosts, the v2 position-risk route, and the key-in-path user stream, with the same order surface and batch caps; placement is unit-proven only."
+rationale: "Forking the client for a venue that serves the legacy Binance layout would double the maintenance and drift."
+priority: should
+phase: "0.12.0"
+state: approved
+features: [F2]
+needs: []
+blocked: false
+criteria:
+  - id: R11.1
+    text: "positions use Aster's v2 route"
+    state: passed
+    evidence: '"if path != "/fapi/v2/positionRisk" {" -- pkg/aster/futures/futures_test.go:79'
+    evidence_level: unit
+  - id: R11.2
+    text: "a new order is signed and posted to the futures order route"
+    state: passed
+    evidence: '"if gotMethod != http.MethodPost || gotPath != "/fapi/v1/order" {" -- pkg/aster/futures/futures_test.go:100'
+    evidence_level: unit
+  - id: R11.3
+    text: "the user stream dials the listen key in the path"
+    state: passed
+    evidence: '"if wsURI != "/ws/LK123" {" -- pkg/aster/futures/futures_test.go:206'
+    evidence_level: unit
+  - id: R11.4
+    text: "the contract adapter advertises caps 5 and 10"
+    state: passed
+    evidence: '"if a.MaxPlaceBatch() != 5 || a.MaxCancelBatch() != 10 {" -- pkg/contract/asfutures/adapter_test.go:28'
+    evidence_level: unit
+  - id: R11.5
+    text: "an authenticated Aster order is accepted by the venue"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  `pkg/aster/futures` sets the Aster base URL, `PositionRiskPath` and
+  `UserStreamConfig.KeyInPath` on the shared Binance futures implementation.
+  `pkg/contract/asfutures` adapts it to the shared contract.
+
+  ## Rationale
+
+  DOC2 records L0 (httptest) coverage only: `cmd/test_aster_orders` exists but
+  never ran with `-live`. A Binance-side change can change Aster behaviour, so
+  both packages' tests must pass together.
+
+  ## Acceptance
+
+  Unit tests over the Aster host and routes. Live order acceptance has no
+  proving run and stays `not_run`.

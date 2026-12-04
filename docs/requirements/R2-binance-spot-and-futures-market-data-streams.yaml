@@ -1,0 +1,58 @@
+id: R2
+title: "Binance spot and futures market-data streams maintain a local book"
+statement: "The Binance client decodes bookTicker, aggTrade, kline and depth frames for spot and USD-M futures, maintains a sorted local book from diff-depth updates, ignores stale updates, and accepts top-N partial-depth snapshots without touching the book."
+rationale: "Depth diff updates with a stale lastUpdateID would corrupt the local book; sorting and stale rejection are what make the book usable for quoting."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F1]
+needs: []
+blocked: false
+criteria:
+  - id: R2.1
+    text: "futures bookTicker decodes both sides and the update id"
+    state: passed
+    evidence: '"if ev.Symbol != "BTCUSDT" || ev.Market != "perp" ||" -- pkg/binance/binance_test.go:252'
+    evidence_level: unit
+  - id: R2.2
+    text: "aggTrade decodes trade id, price and quantity"
+    state: passed
+    evidence: '"if ev.Symbol != "BTCUSDT" || ev.Market != "perp" || ev.TradeID != 105688535 ||" -- pkg/binance/binance_test.go:308'
+    evidence_level: unit
+  - id: R2.3
+    text: "interim and final kline updates are both dispatched"
+    state: passed
+    evidence: '"if len(*got) != 2 {" -- pkg/binance/binance_test.go:136'
+    evidence_level: unit
+  - id: R2.4
+    text: "a depth diff is applied and the book is re-sorted best-first"
+    state: passed
+    evidence: '"if len(ev.Bids) != 2 || ev.Bids[0].Price != "99.5" || ev.Bids[1].Price != "99.0" {" -- pkg/binance/binance_test.go:394'
+    evidence_level: unit
+  - id: R2.5
+    text: "a stale depth update (final id <= lastUpdateID) is ignored"
+    state: passed
+    evidence: '"if len(*got) != 0 {" -- pkg/binance/binance_test.go:418'
+    evidence_level: unit
+  - id: R2.6
+    text: "a partial-depth snapshot is decoded without book maintenance"
+    state: passed
+    evidence: '"if ev.Symbol != "BTCUSDT" || ev.Market != "perp" || ev.LastUpdateID != 157 {" -- pkg/binance/binance_test.go:439'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  One `WSBinance` serves spot and USD-M futures, each with public and market
+  stream classes. Diff depth is applied to a per-symbol `map[price]qty` book and
+  published sorted (bids descending, asks ascending). Top-N streams
+  (`@depth5/10/20`) are snapshots and bypass the book.
+
+  ## Rationale
+
+  The local book is the quoting surface for the Binance market maker; a stale or
+  unsorted book produces crossed quotes.
+
+  ## Acceptance
+
+  Table and handler tests over recorded frames, including the stale-update and
+  partial-depth cases.

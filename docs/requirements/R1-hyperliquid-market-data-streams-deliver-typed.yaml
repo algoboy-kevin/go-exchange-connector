@@ -1,0 +1,61 @@
+id: R1
+title: "Hyperliquid market-data streams deliver typed, per-channel events"
+statement: "Each subscribed Hyperliquid channel (l2Book, trades, bbo, activeAssetCtx, allMids, candle) decodes its venue frame into a typed event carrying the payload fields and the exact decimal text, and a frame for an unsubscribed coin or channel produces no event."
+rationale: "A strategy consumes typed events, not raw JSON; losing decimal text or emitting events for streams nobody subscribed to corrupts the book and the tape."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F1]
+needs: []
+blocked: false
+criteria:
+  - id: R1.1
+    text: "book frames decode into bids and asks with price/size/count intact"
+    state: passed
+    evidence: '"if len(ev.Asks) != 1 || ev.Asks[0].Price != "121000.5" || ev.Asks[0].Count != 2 {" -- pkg/hyperliquid/hyperliquid_test.go:102'
+    evidence_level: unit
+  - id: R1.2
+    text: "a two-entry trades frame produces two trade events"
+    state: passed
+    evidence: '"if len(*got) != 2 {" -- pkg/hyperliquid/hyperliquid_test.go:143'
+    evidence_level: unit
+  - id: R1.3
+    text: "activeAssetCtx decodes funding, open interest and oracle price"
+    state: passed
+    evidence: '"if ev.Funding != "0.0000125" || ev.OpenInterest != "1234.5" || ev.OraclePx != "121000.0" ||" -- pkg/hyperliquid/hyperliquid_test.go:209'
+    evidence_level: unit
+  - id: R1.4
+    text: "allMids decodes the per-coin mid map"
+    state: passed
+    evidence: '"if len(ev.Mids) != 2 || ev.Mids["BTC"] != "121000.5" || ev.Mids["ETH"] != "4500.25" {" -- pkg/hyperliquid/hyperliquid_test.go:254'
+    evidence_level: unit
+  - id: R1.5
+    text: "both documented candle payload shapes decode"
+    state: passed
+    evidence: '"if len(*got) != 2 {" -- pkg/hyperliquid/hyperliquid_test.go:270'
+    evidence_level: unit
+  - id: R1.6
+    text: "an in-flight frame after unsubscribe delivers nothing"
+    state: passed
+    evidence: '"if len(*got) != 1 {" -- pkg/hyperliquid/hyperliquid_test.go:320'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  Each channel is decoded by its own handler and dispatched as a typed event:
+  `HyperliquidBookEvent`, `HyperliquidTradeEvent`, `HyperliquidBBOEvent`,
+  `HyperliquidAssetCtxEvent`, `HyperliquidAllMidsEvent` and
+  `HyperliquidCandleEvent`. Decimal fields keep the venue's text (no float
+  round-trip); the payload timestamp is used when present and the receive time
+  otherwise.
+
+  ## Rationale
+
+  Consumers (go-collector, go-mm-driver) branch on event type. A wrong or
+  missing field is a silent data defect, and an event for an unsubscribed coin
+  is a book for a market the caller never asked to trade.
+
+  ## Acceptance
+
+  The parser tests feed recorded venue frames directly to `processFrame` and
+  assert the decoded event, including the unsubscribe case.

@@ -177,7 +177,10 @@ func TestSendGateCoversEverySubscribeAndUnsubscribeFrame(t *testing.T) {
 			waitFor(t, 5*time.Second, "the replay of the 2 remaining subscriptions", func() bool {
 				return v.carries(1, btc.Key(), eth.Key())
 			})
-			time.Sleep(100 * time.Millisecond) // quiescent: nothing is left to write
+			// The replay is observed at the venue, so every frame that will ever be
+			// gated has been written. Hold a bounded window rather than sleeping: a
+			// late write grows the gate counter and the exact assertions below name it.
+			pollQuiet(100*time.Millisecond, func() int { return int(g.calls.Load()) })
 
 			const want = 3 + 1 + 2
 			if got := int(g.calls.Load()); got != want {
@@ -250,7 +253,10 @@ func TestSendGateErrorOnLiveSubscribeFailsTheConnectionAndTheReplayCarriesIt(t *
 }
 
 // A refused application ping skips that tick and never closes the connection; once the gate
-// allows pings again they reach the venue.
+// allows pings again they reach the venue. The gate call count is the positive signal (every
+// tick consults it before writing), so this waits on that instead of sleeping: the 400 ms
+// absence window over the venue's ping count is a wall-clock proof and lives in
+// sendgate_pacing_acceptance_test.go.
 func TestSendGateErrorOnApplicationPingSkipsTheTick(t *testing.T) {
 	v := newGateVenue(t)
 	g := &gateRec{}
@@ -264,12 +270,13 @@ func TestSendGateErrorOnApplicationPingSkipsTheTick(t *testing.T) {
 		t.Fatalf("Subscribe: %v", err)
 	}
 	waitFor(t, 5*time.Second, "the subscribe frame", func() bool { return v.count("subscribe") == 1 })
-	time.Sleep(400 * time.Millisecond)
+	// 1 subscribe + several refused ping ticks: each tick consults the gate first, so
+	// reaching 4 proves the ping path ran and the gate turned it away.
+	waitForValue(t, 5*time.Second, "refused ping ticks to reach the gate", func() bool {
+		return g.calls.Load() >= 4
+	}, func() string { return fmt.Sprintf("%d gate calls, %d venue pings", g.calls.Load(), v.count("ping")) })
 	if n := v.count("ping"); n != 0 {
 		t.Fatalf("venue received %d pings although the gate refused them all", n)
-	}
-	if n := g.calls.Load(); n < 4 {
-		t.Fatalf("gate calls = %d, want >= 4 (1 subscribe + several refused pings)", n)
 	}
 	if v.connCount() != 1 || h.Status() != ws.StatusConnected {
 		t.Fatalf("connections=%d status=%s: a refused ping must not close the connection", v.connCount(), h.Status())

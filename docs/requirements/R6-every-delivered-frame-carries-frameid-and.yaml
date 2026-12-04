@@ -1,0 +1,53 @@
+id: R6
+title: "Every delivered frame carries FrameID and ConnID and drops are counted exactly"
+statement: "A frame is stamped with a monotonic FrameID and the connection generation before it enters the decode queue, every dispatched event carries both, a queue-full drop is counted and reported through the drop hook with the exact frame, and read = delivered + dropped + drained at rest."
+rationale: "FrameID gaps inside one ConnID are the only way a consumer can detect loss; a counter that does not balance hides it."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F4]
+needs: []
+blocked: false
+criteria:
+  - id: R6.1
+    text: "every event type carries the frame's FrameID and ConnID"
+    state: passed
+    evidence: '"if fid != wantFrame || cid != wantConn {" -- pkg/hyperliquid/provenance_test.go:253'
+    evidence_level: unit
+  - id: R6.2
+    text: "a dropped frame is reported with its exact FrameID and cause"
+    state: passed
+    evidence: '"if d.FrameID != 3 {" -- pkg/hyperliquid/provenance_test.go:333'
+    evidence_level: unit
+  - id: R6.3
+    text: "the FrameID gaps the consumer sees equal the drop counter"
+    state: passed
+    evidence: '"if uint64(missing) != st.FramesDropped {" -- pkg/hyperliquid/provenance_test.go:480'
+    evidence_level: integration
+  - id: R6.4
+    text: "a market-only queue overflow keeps the connection alive"
+    state: passed
+    evidence: '"if full.ConnID != 1 || full.Disconnects != 0 {" -- pkg/hyperliquid/provenance_test.go:428'
+    evidence_level: integration
+  - id: R6.5
+    text: "frames queued when the socket dies are counted as drained"
+    state: passed
+    evidence: '"if atDrop.FramesDrained != qcap {" -- pkg/hyperliquid/provenance_test.go:563'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  `frameAccounting` stamps each frame on the read loop, before the bounded
+  queue. Deliveries carry `FrameID`/`ConnID`; a drop (queue full) or a drain (the
+  socket died with items queued) increments a counter and, when installed, calls
+  `SetOnFrameDropped`.
+
+  ## Rationale
+
+  A consumer can prove its own loss: within one `ConnID`, a missing FrameID is a
+  drop that was counted. This is the invariant CONTRIBUTING.md freezes.
+
+  ## Acceptance
+
+  A stalled dispatcher against a 200-frame flood checks every observable number:
+  gaps, counters, hook calls and the queue high-water mark.

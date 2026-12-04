@@ -1,0 +1,43 @@
+id: R4
+title: "Reconnects use flap-aware backoff and redial promptly after a stable drop"
+statement: "A connection that is accepted and then closed without living past the stable window does not reset the reconnect delay, the delay doubles up to the maximum, and a connection that outlived the window is redialled promptly instead of waiting for the next poll."
+rationale: "A venue that refuses us must not see a reconnect storm, while a healthy socket that dies should be replaced in milliseconds, not after a full interval."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F4]
+needs: []
+blocked: false
+criteria:
+  - id: R4.1
+    text: "the delay doubles on a flap, caps at the maximum and resets after a stable connection"
+    state: passed
+    evidence: '"if got != c.want || flapped != c.wantFlapped {" -- pkg/websocket/flap_backoff_test.go:36'
+    evidence_level: unit
+  - id: R4.2
+    text: "an accept-then-close venue yields at most 12 dials in 1.6 s"
+    state: passed
+    evidence: '"if got > 12 {" -- pkg/websocket/flap_backoff_acceptance_test.go:80'
+    evidence_level: integration
+  - id: R4.3
+    text: "a stable drop is redialled with mean latency at most 250 ms at a 1 s interval"
+    state: passed
+    evidence: '"if mean > 250*time.Millisecond {" -- pkg/websocket/reconnect_latency_acceptance_test.go:136'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  `nextDelayAfterDrop(current, base, max, stable, lived)` is the decision: a
+  connection that lived at least `MinStableConnectionMs` resets to the base
+  delay, anything shorter doubles the current delay up to the maximum. The read
+  loop wakes the reconnect loop on the drop of a stable connection.
+
+  ## Rationale
+
+  Both failure modes are real: per-IP connection caps produce accept-then-close
+  storms, and a load-balancer recycle produces a healthy socket that dies.
+
+  ## Acceptance
+
+  The decision function is table-tested with no clock; the two wall-clock
+  properties (dial bound, redial latency) are measured in the acceptance lane.

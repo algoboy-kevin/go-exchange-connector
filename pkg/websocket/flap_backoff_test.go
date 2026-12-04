@@ -1,16 +1,17 @@
 package websocket
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync"
 	"testing"
 	"time"
-
-	coderws "github.com/coder/websocket"
 )
+
+// The flap-aware reconnect backoff is a pure decision function: the delay that
+// follows a drop depends on how long the connection lived and on the current
+// delay. These cases need no clock, so they stay in the default lane.
+//
+// The wall-clock half of the proof — a venue that accepts and immediately
+// closes must not reset the delay, bounded as a dial count over 1.6 s — lives
+// in flap_backoff_acceptance_test.go (`//go:build acceptance`).
 
 func TestNextDelayAfterDrop(t *testing.T) {
 	base := 500 * time.Millisecond
@@ -42,64 +43,5 @@ func TestNextDelayAfterDrop(t *testing.T) {
 	// the backoff, i.e. the pre-0.7.2 behaviour.
 	if got, flapped := nextDelayAfterDrop(8*time.Second, base, max, -1, 0); got != base || flapped {
 		t.Errorf("minStable disabled: got (%v, %v), want (%v, false)", got, flapped, base)
-	}
-}
-
-// fakeRejectingWSServer accepts the WebSocket handshake and then immediately
-// closes the connection with a reason — the shape of a venue refusing us (per-IP
-// connection cap, refused subscription) rather than dropping a healthy socket.
-// Every accepted connection is counted.
-func fakeRejectingWSServer(t *testing.T) (string, func() int) {
-	t.Helper()
-	var mu sync.Mutex
-	count := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := coderws.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		mu.Lock()
-		count++
-		mu.Unlock()
-		_ = c.Close(coderws.StatusPolicyViolation, "Cannot open more than 15 connections.")
-	}))
-	t.Cleanup(srv.Close)
-
-	return "ws" + strings.TrimPrefix(srv.URL, "http"), func() int {
-		mu.Lock()
-		defer mu.Unlock()
-		return count
-	}
-}
-
-func TestFlappingConnectionBacksOff(t *testing.T) {
-	url, connections := fakeRejectingWSServer(t)
-
-	ws := &BaseWebSocket{}
-	opts := DefaultWSOptions()
-	opts.ReconnectInterval = 50
-	opts.ReconnectMaxInterval = 400
-	opts.MinStableConnectionMs = 200 // every connection here dies far sooner
-	opts.PingInterval = 0            // no keepalive: the server closes at once
-	opts.DisableDataStaleWatchdog = true
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := ws.Connect(ctx, url, opts); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	defer ws.Close()
-
-	time.Sleep(1600 * time.Millisecond)
-
-	// The old behaviour reset the delay to 50ms after every accepted-but-closed
-	// connection, yielding ~32 dials in 1.6s. Flap-aware backoff paces them
-	// 50,100,200,400,400… so the count stays in single digits.
-	got := connections()
-	if got > 12 {
-		t.Fatalf("connections = %d in 1.6s (want <= 12): the backoff is being reset by a connection that is accepted and then closed", got)
-	}
-	if got < 2 {
-		t.Fatalf("connections = %d in 1.6s (want >= 2): the reconnect loop did not redial", got)
 	}
 }

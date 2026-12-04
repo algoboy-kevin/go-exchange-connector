@@ -26,9 +26,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"runtime"
-	"runtime/pprof"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,91 +36,21 @@ import (
 	"time"
 
 	connector "github.com/algoboy-kevin/go-exchange-connector"
+	testsoak "github.com/algoboy-kevin/go-exchange-connector/internal/testsoak"
 	coderws "github.com/coder/websocket"
 )
 
 // ─────────────────────────────────────────────────────────────
 // Environment / PRNG / leak helpers
 // ─────────────────────────────────────────────────────────────
-
-func soakParams(t *testing.T) (seed int64, dur time.Duration) {
-	t.Helper()
-	if os.Getenv("CONNECTOR_SOAK") != "1" {
-		t.Skip("chaos soak: set CONNECTOR_SOAK=1 to run")
-	}
-	seed = 1
-	if s := os.Getenv("CONNECTOR_SOAK_SEED"); s != "" {
-		v, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			t.Fatalf("CONNECTOR_SOAK_SEED=%q: %v", s, err)
-		}
-		seed = v
-	}
-	secs := 20
-	if s := os.Getenv("CONNECTOR_SOAK_SECONDS"); s != "" {
-		v, err := strconv.Atoi(s)
-		if err != nil || v <= 0 {
-			t.Fatalf("CONNECTOR_SOAK_SECONDS=%q: want a positive integer", s)
-		}
-		secs = v
-	}
-	t.Logf("soak: seed=%d duration=%ds", seed, secs)
-	return seed, time.Duration(secs) * time.Second
-}
-
-type soakRNG struct {
-	mu sync.Mutex
-	s  uint64
-}
-
-func newSoakRNG(seed int64) *soakRNG {
-	s := uint64(seed)*0x9E3779B97F4A7C15 + 0x2545F4914F6CDD1D
-	if s == 0 {
-		s = 0x9E3779B97F4A7C15
-	}
-	return &soakRNG{s: s}
-}
-
-func (r *soakRNG) next() uint64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.s ^= r.s << 13
-	r.s ^= r.s >> 7
-	r.s ^= r.s << 17
-	return r.s
-}
-
-func (r *soakRNG) intn(n int) int {
-	if n <= 0 {
-		return 0
-	}
-	return int(r.next() % uint64(n))
-}
-
-func (r *soakRNG) duration(min, max time.Duration) time.Duration {
-	if max <= min {
-		return min
-	}
-	return min + time.Duration(r.next()%uint64(max-min))
-}
-
-func soakAssertNoLeak(t *testing.T, what string, baseline int) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		n := runtime.NumGoroutine()
-		if n <= baseline {
-			t.Logf("%s: goroutines=%d (baseline %d) after teardown", what, n, baseline)
-			return
-		}
-		if time.Now().After(deadline) {
-			var b strings.Builder
-			_ = pprof.Lookup("goroutine").WriteTo(&b, 1)
-			t.Fatalf("%s: goroutines=%d after teardown, baseline=%d\n%s", what, n, baseline, b.String())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
+//
+// The soak environment contract (CONNECTOR_SOAK / CONNECTOR_SOAK_SECONDS /
+// CONNECTOR_SOAK_SEED), the seeded PRNG and the post-teardown goroutine-leak
+// check are shared by all four venues in internal/testsoak. They were
+// byte-identical across the four soak files except for their names, so they
+// live in one package and cannot drift apart. What remains here is the fake
+// venue and the scenario: those are the proof this soak exists for, and they
+// stay in this package.
 
 // ─────────────────────────────────────────────────────────────
 // Live fake depth REST: always the venue's current book
@@ -231,8 +159,8 @@ func (b *soakBook) String() string {
 // ─────────────────────────────────────────────────────────────
 
 func TestSoakBinanceDepth(t *testing.T) {
-	seed, dur := soakParams(t)
-	rng := newSoakRNG(seed + 11)
+	seed, dur := testsoak.Params(t)
+	rng := testsoak.NewRNG(seed + 11)
 	scenarioStart := time.Now()
 
 	const queue = 8
@@ -258,10 +186,10 @@ func TestSoakBinanceDepth(t *testing.T) {
 		mu.Unlock()
 		// A slow consumer with occasional stalls: the 8-slot queue fills and
 		// frames are dropped, which is what forces the re-seed path.
-		if rng.intn(25) == 0 {
-			time.Sleep(rng.duration(10*time.Millisecond, 60*time.Millisecond))
+		if rng.Intn(25) == 0 {
+			time.Sleep(rng.Duration(10*time.Millisecond, 60*time.Millisecond))
 		} else if n%3 == 0 {
-			time.Sleep(time.Duration(rng.intn(2)) * time.Millisecond)
+			time.Sleep(time.Duration(rng.Intn(2)) * time.Millisecond)
 		}
 	}
 
@@ -316,8 +244,8 @@ func TestSoakBinanceDepth(t *testing.T) {
 				continue
 			}
 			burst := 1
-			if time.Now().Before(calmFrom) && rng.intn(100) < 8 {
-				burst = 5 + rng.intn(25)
+			if time.Now().Before(calmFrom) && rng.Intn(100) < 8 {
+				burst = 5 + rng.Intn(25)
 			}
 			for i := 0; i < burst && time.Now().Before(stopAt); i++ {
 				muSeq.Lock()
@@ -340,14 +268,14 @@ func TestSoakBinanceDepth(t *testing.T) {
 				publish(u)
 				if burst == 1 {
 					if time.Now().Before(calmFrom) {
-						time.Sleep(rng.duration(1*time.Millisecond, 4*time.Millisecond))
+						time.Sleep(rng.Duration(1*time.Millisecond, 4*time.Millisecond))
 					} else {
 						time.Sleep(5 * time.Millisecond)
 					}
 				}
 			}
-			if time.Now().Before(calmFrom) && rng.intn(100) < 3 {
-				time.Sleep(rng.duration(5*time.Millisecond, 30*time.Millisecond))
+			if time.Now().Before(calmFrom) && rng.Intn(100) < 3 {
+				time.Sleep(rng.Duration(5*time.Millisecond, 30*time.Millisecond))
 			}
 		}
 	}()
@@ -361,7 +289,7 @@ func TestSoakBinanceDepth(t *testing.T) {
 	go func() {
 		defer close(dropDone)
 		for time.Now().Before(stopAt) {
-			time.Sleep(rng.duration(700*time.Millisecond, 3*time.Second))
+			time.Sleep(rng.Duration(700*time.Millisecond, 3*time.Second))
 			if time.Until(stopAt) < 700*time.Millisecond {
 				return
 			}
@@ -715,6 +643,6 @@ func TestSoakBinanceDepth(t *testing.T) {
 		v.closeGen(i)
 	}
 	rest.close()
-	soakAssertNoLeak(t, "depth", baseline)
+	testsoak.AssertNoLeak(t, "depth", baseline)
 	t.Logf("depth: wall=%v", time.Since(scenarioStart))
 }

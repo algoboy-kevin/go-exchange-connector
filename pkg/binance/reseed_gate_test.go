@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -164,6 +165,46 @@ func (s *reseedSink) snapshot() (n, seeds int, last *connector.BinanceDepthEvent
 	return s.n, s.seeds, s.last
 }
 
+// gateClock is a virtual clock for the reseed gate seam: the test advances it
+// as it publishes diffs, so the gate's interval and budget are exercised over
+// virtual time instead of a measured burst. Atomic because the dispatcher
+// reads it while the test advances it.
+type gateClock struct {
+	ns atomic.Int64
+}
+
+func newGateClock(t time.Time) *gateClock {
+	c := &gateClock{}
+	c.ns.Store(t.UnixNano())
+	return c
+}
+
+func (c *gateClock) Now() time.Time { return time.Unix(0, c.ns.Load()) }
+
+func (c *gateClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
+
+// waitReseedTriggers blocks until the gate has counted at least want triggers,
+// i.e. until the dispatcher has consumed and gated that many published diffs.
+// Virtual time may only move in step with the gate's own view of the stream: a
+// queue-length check is not enough, because the dispatcher dequeues a frame
+// before it reaches the gate, so the clock could advance past frames no gate
+// call has seen. Polls; never sleeps a fixed interval as synchronization.
+func waitReseedTriggers(t *testing.T, b *WSBinance, want uint64, within time.Duration, what string) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for {
+		st := b.DepthReseedStats()
+		if st.Triggers >= want {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("timed out after %v waiting for %s: gate observed %d triggers, want %d (fetched=%d coalesced=%d deferred=%d)",
+				within, what, st.Triggers, want, st.Fetched, st.Coalesced, st.Deferred)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // newReseedLoopback is newLoopbackBinance with caller-supplied Options (the gate
 // knobs) — the shared helper pins the default Options. Logs are discarded: the
 // flood scenarios produce thousands of queue-full warnings, and writing those
@@ -208,20 +249,27 @@ func newReseedLoopback(t *testing.T, v *loVenue, rest string, opts Options, d fu
 // TestDepthReseedRateIsBounded is the H4c D1 guard: a sustained gap flood must
 // not turn into one REST snapshot per diff. The bound is derived from the gate
 // options: the first trigger is served immediately, then at most one per
-// minimum interval over the measured burst, plus one for boundary slack.
+// minimum interval, plus one for boundary slack. Time comes from the gate's
+// injected clock, so the bound is over virtual seconds, not a measured burst.
 func TestDepthReseedRateIsBounded(t *testing.T) {
 	const (
-		symbol   = "BTCUSDT"
-		burstFor = 2500 * time.Millisecond
+		symbol      = "BTCUSDT"
+		burstFrames = 3000
+		stepEvery   = 12
+		clockStep   = 100 * time.Millisecond
 	)
 	minInterval := 1 * time.Second // the documented default: Options zero value
 	v := newLoVenue(t)
 	rest := newReseedREST(t)
 	rest.delay = 5 * time.Millisecond // a real REST round trip is not instant
 	sink := &reseedSink{}
+	clk := newGateClock(time.Unix(1700000000, 0))
 
 	b := newReseedLoopback(t, v, rest.url, Options{}, sink.dispatch,
-		func(b *WSBinance) { b.SubscribeDepth(nil, MarketPerp, []string{symbol}) })
+		func(b *WSBinance) {
+			b.reseed.now = clk.Now // install the seam before the diff stream starts
+			b.SubscribeDepth(nil, MarketPerp, []string{symbol})
+		})
 
 	waitForBinance(t, "the loopback connection", 5*time.Second, func() bool { return v.numConns() == 1 })
 	waitForBinance(t, "the initial REST seed", 5*time.Second, func() bool {
@@ -232,31 +280,43 @@ func TestDepthReseedRateIsBounded(t *testing.T) {
 
 	// Sustained gap flood on one symbol: U jumps by two every frame, so the
 	// diff is always ahead of lastUpdateID+1 and the book stays unseeded.
+	// Each batch is consumed — the gate has counted every diff — before virtual
+	// time steps forward, so the gate sees a diff stream spread over the 25
+	// virtual seconds, not a burst in one frozen instant. Waiting on the gate's
+	// own trigger count (not the queue length) is what makes that ordering a
+	// fact: the dispatcher dequeues a frame before it reaches the gate.
 	u := int64(1000)
-	start := time.Now()
 	frames := 0
-	for time.Since(start) < burstFor {
+	for frames < burstFrames {
 		u += 2
 		v.write(t, 0, reseedDepthDiff(symbol, u))
 		rest.setSeq(u)
 		frames++
-		if frames%8 == 0 {
-			time.Sleep(100 * time.Microsecond) // ~a real diff stream, not a syscall race
+		if frames%stepEvery == 0 {
+			waitReseedTriggers(t, b, uint64(frames), 5*time.Second,
+				fmt.Sprintf("the gate to consume the batch ending at frame %d", frames))
+			clk.Advance(clockStep)
 		}
 	}
-	elapsed := time.Since(start)
-	if frames < 500 {
-		t.Fatalf("only %d gap diffs written in %v: the burst is too small to prove anything", frames, elapsed)
-	}
+	burstFor := time.Duration(frames/stepEvery) * clockStep
+
+	// Every published diff has already been observed by the gate: the last
+	// batch wait ran after the final frame and required Triggers >= frames.
+	// Drain the queue so the ledger is read from a settled dispatcher.
+	waitForBinance(t, "the queued backlog to drain", 10*time.Second, func() bool {
+		st, ok := b.Stats(MarketPerp)
+		return ok && st.QueueLen == 0
+	})
 	callsAfterBurst, _, maxInflight := rest.stats()
 	burstCalls := callsAfterBurst - initialCalls
 
-	bound := ceilDiv(elapsed, minInterval) + 2 // one immediate + one per interval + slack
+	bound := ceilDiv(burstFor, minInterval) + 2 // one immediate + one per interval + slack
 	st := b.DepthReseedStats()
-	t.Logf("reseed: frames=%d elapsed=%v rest_calls_after_burst=%d bound=%d stats=%+v", frames, elapsed, burstCalls, bound, st)
+	t.Logf("reseed: frames=%d virtual=%v rest_calls_after_burst=%d bound=%d stats=%+v",
+		frames, burstFor, burstCalls, bound, st)
 	if burstCalls > bound {
-		t.Fatalf("gap flood caused %d REST snapshots for %d diffs in %v: bound is %d (1 + ceil(elapsed/%v) + 1)",
-			burstCalls, frames, elapsed, bound, minInterval)
+		t.Fatalf("gap flood caused %d REST snapshots for %d diffs over %v of gate time: bound is %d (1 + ceil(%v/%v) + 1)",
+			burstCalls, frames, burstFor, bound, burstFor, minInterval)
 	}
 	if maxInflight[symbol] > 1 {
 		t.Fatalf("%d concurrent snapshots for %s: single-flight per book is broken", maxInflight[symbol], symbol)
@@ -277,35 +337,25 @@ func TestDepthReseedRateIsBounded(t *testing.T) {
 		t.Fatalf("no trigger was deferred by the interval/budget: the gate did not limit anything")
 	}
 
-	// Convergence after the burst: let the backlog drain first, then serve the
-	// venue's live sequence and publish contiguous diffs until the consumer's
-	// book reaches them.
-	waitForBinance(t, "the queued backlog to drain", 10*time.Second, func() bool {
-		st, ok := b.Stats(MarketPerp)
-		return ok && st.QueueLen == 0
-	})
+	// Convergence after the burst: serve the venue's live sequence and publish
+	// contiguous diffs until the consumer's book reaches them. Each poll moves
+	// the virtual clock one interval forward so the gate may admit the repair.
 	rest.setFrozen(-1)
 	before, _, _ := rest.stats()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	waitForBinance(t, "a re-seed after the burst", 10*time.Second, func() bool {
 		u++
 		v.write(t, 0, reseedDepthDiff(symbol, u))
 		rest.setSeq(u)
+		clk.Advance(minInterval)
 		now, _, _ := rest.stats()
-		if now > before {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no re-seed happened after the burst: the book never re-seeded")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return now > before
+	})
 
 	for i := 0; i < 8; i++ {
 		u++
 		v.write(t, 0, reseedDepthDiff(symbol, u))
 		rest.setSeq(u)
-		time.Sleep(10 * time.Millisecond)
+		clk.Advance(10 * time.Millisecond)
 	}
 	wantSeq := u
 	waitForBinance(t, "the consumer to reach the venue's leading edge", 10*time.Second, func() bool {

@@ -1,0 +1,53 @@
+id: R8
+title: "Hyperliquid order entry places, batches and cancels with per-item statuses"
+statement: "The Hyperliquid exchange client posts a signed order action (single or batch), maps each item to resting/filled/error without turning a per-item rejection into a call error, and cancels by order id or client id with the same per-item semantics."
+rationale: "A batch that mixes a good and a rejected order is normal; failing the whole call would make the caller reconcile orders the venue never saw."
+priority: must
+phase: "0.12.0"
+state: done
+features: [F2]
+needs: []
+blocked: false
+criteria:
+  - id: R8.1
+    text: "a mixed place batch maps resting, filled and rejected per item"
+    state: passed
+    evidence: '"if s := statuses[0]; !s.Resting || s.Filled || s.Oid != 7001 || s.Error != "" {" -- pkg/hyperliquid/exchange/orders_test.go:47'
+    evidence_level: unit
+  - id: R8.2
+    text: "the posted action carries the wire shape and golden signature"
+    state: passed
+    evidence: '"if !strings.Contains(string(body1), want) {" -- pkg/hyperliquid/exchange/orders_test.go:244'
+    evidence_level: unit
+  - id: R8.3
+    text: "cancel by cloid maps success and already-gone per item"
+    state: passed
+    evidence: '"if !res[0].OK || res[0].Error != "" {" -- pkg/hyperliquid/exchange/orders_test.go:83'
+    evidence_level: unit
+  - id: R8.4
+    text: "cancel by oid posts each order id against its asset"
+    state: passed
+    evidence: '"if env.Action.Cancels[0].Asset != 0 || env.Action.Cancels[0].OrderID != 7001 {" -- pkg/hyperliquid/exchange/orders_test.go:130'
+    evidence_level: unit
+  - id: R8.5
+    text: "locally invalid orders send no request"
+    state: passed
+    evidence: '"if n := len(v.exchangeRequests()); n != 0 {" -- pkg/hyperliquid/exchange/orders_test.go:375'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  `Place([]Order)` posts one `order` action with `grouping: na` and returns one
+  status per order (`Resting`, `Filled`, `Oid`, `Error`). `CancelByOid` and
+  `CancelByCloid` post `cancel` / `cancelByCloid` actions with item-aligned
+  statuses. Signing is per action; nonces are monotonic per client.
+
+  ## Rationale
+
+  Hyperliquid returns a non-nil result with per-item errors. Treating that as a
+  call failure is the classic batch bug; the adapter contract forbids it.
+
+  ## Acceptance
+
+  httptest venue returns documented envelopes; tests pin statuses, actions and
+  the golden signature.

@@ -56,6 +56,24 @@ func wsRecordingServer(t *testing.T) (string, func() []string) {
 	return "ws" + strings.TrimPrefix(srv.URL, "http"), recorded
 }
 
+// pollQuietWS holds for `window` while n() must not change, and returns the
+// value it settled on. It replaces "sleep, then assert": a redial or an accepted
+// connection that lands after the observation is caught on the next sample, and
+// the caller's exact assertion fails naming the count observed. An absence
+// cannot be polled for, so the window is the deadline and it is named here
+// rather than left as an unlabelled Sleep in the test body.
+func pollQuietWS(window time.Duration, n func() int) int {
+	deadline := time.Now().Add(window)
+	last := n()
+	for time.Now().Before(deadline) {
+		if cur := n(); cur != last {
+			return cur
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return n()
+}
+
 // ─────────────────────────────────────────────────────────────
 // DialGate
 // ─────────────────────────────────────────────────────────────
@@ -85,58 +103,9 @@ func TestDialGateDeniesInitialDial(t *testing.T) {
 	closeWithin(t, b, 500*time.Millisecond)
 }
 
-func TestDialGateDeniesReconnectWithoutTightLoop(t *testing.T) {
-	url, _ := wsDropServer(t, 10*time.Millisecond)
-
-	var calls int32
-	b := &BaseWebSocket{}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	opts := quietOpts()
-	opts.ReconnectInterval = 10
-	opts.ReconnectMaxInterval = 40
-	opts.DialGate = func(ctx context.Context) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		// Allow the initial dial, deny every redial.
-		if atomic.AddInt32(&calls, 1) == 1 {
-			return nil
-		}
-		return errTestGateDenied
-	}
-
-	disc := make(chan struct{}, 1)
-	b.OnDisconnect = func(error) {
-		select {
-		case disc <- struct{}{}:
-		default:
-		}
-	}
-	if err := b.Connect(ctx, url, opts); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	select {
-	case <-disc:
-	case <-time.After(5 * time.Second):
-		t.Fatal("OnDisconnect did not fire after the peer dropped the connection")
-	}
-
-	time.Sleep(500 * time.Millisecond)
-	got := atomic.LoadInt32(&calls)
-	// 1 initial + denials paced 10,20,40,40,40… ≈ 13 in 500ms. A denial that
-	// was treated as "retry now" would call the gate thousands of times.
-	if got > 16 {
-		t.Fatalf("DialGate called %d times in 500ms after a denial: the denial did not escalate the backoff (tight loop)", got)
-	}
-	if got < 3 {
-		t.Fatalf("DialGate called %d times in 500ms: the reconnect loop stopped retrying after a denial", got)
-	}
-	if st := b.Status(); st != StatusDisconnected {
-		t.Fatalf("Status() = %q after a denied redial, want disconnected", st)
-	}
-	closeWithin(t, b, 2*time.Second)
-}
+// TestDialGateDeniesReconnectWithoutTightLoop is a wall-clock pacing proof and
+// lives in dialgate_backoff_acceptance_test.go (acceptance lane): it asserts a
+// dial count inside a 500 ms window, which measures the host's scheduler.
 
 func TestDialGateBlockingRespectsClose(t *testing.T) {
 	url, accepts := wsReadServer(t)
@@ -325,8 +294,10 @@ func TestNoReconnectLeavesStatusDisconnected(t *testing.T) {
 	if got == nil {
 		t.Fatal("OnDisconnect err = nil for a peer drop, want the read error")
 	}
-	time.Sleep(300 * time.Millisecond)
-	if n := atomic.LoadInt32(accepts); n != 1 {
+	// The drop is already observed (OnDisconnect fired), so this is a bounded
+	// quiet hold: with NoReconnect no second accept may ever arrive, and one
+	// that does fails the assertion below with the count observed.
+	if n := pollQuietWS(300*time.Millisecond, func() int { return int(atomic.LoadInt32(accepts)) }); n != 1 {
 		t.Fatalf("accepts = %d with NoReconnect, want 1", n)
 	}
 	if st := b.Status(); st != StatusDisconnected {
