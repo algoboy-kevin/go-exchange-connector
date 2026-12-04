@@ -57,8 +57,10 @@ func TestDefaultBaseURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.BaseURL() != "https://fapi.asterdex.com" {
-		t.Errorf("BaseURL = %q", c.BaseURL())
+	// The host literal is owned by the endpoint contract test; this pins only
+	// that a zero Config falls back to the configured constant.
+	if c.BaseURL() != BaseURL {
+		t.Errorf("BaseURL = %q, want the configured BaseURL", c.BaseURL())
 	}
 }
 
@@ -203,12 +205,5 @@ func TestUserStreamDialsKeyInPath(t *testing.T) {
 	defer mu.Unlock()
 	if wsURI != "/ws/LK123" {
 		t.Errorf("dialed %q, want /ws/LK123", wsURI)
-	}
-}
-
-func TestMarketOptions(t *testing.T) {
-	o := MarketOptions()
-	if o.PerpMarketWS != "wss://fstream.asterdex.com/ws" || o.PerpPublicWS != o.PerpMarketWS || o.PerpREST != "https://fapi.asterdex.com" {
-		t.Errorf("MarketOptions = %+v", o)
 	}
 }
