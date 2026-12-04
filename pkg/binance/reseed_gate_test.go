@@ -183,6 +183,28 @@ func (c *gateClock) Now() time.Time { return time.Unix(0, c.ns.Load()) }
 
 func (c *gateClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
 
+// waitReseedTriggers blocks until the gate has counted at least want triggers,
+// i.e. until the dispatcher has consumed and gated that many published diffs.
+// Virtual time may only move in step with the gate's own view of the stream: a
+// queue-length check is not enough, because the dispatcher dequeues a frame
+// before it reaches the gate, so the clock could advance past frames no gate
+// call has seen. Polls; never sleeps a fixed interval as synchronization.
+func waitReseedTriggers(t *testing.T, b *WSBinance, want uint64, within time.Duration, what string) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for {
+		st := b.DepthReseedStats()
+		if st.Triggers >= want {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("timed out after %v waiting for %s: gate observed %d triggers, want %d (fetched=%d coalesced=%d deferred=%d)",
+				within, what, st.Triggers, want, st.Fetched, st.Coalesced, st.Deferred)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // newReseedLoopback is newLoopbackBinance with caller-supplied Options (the gate
 // knobs) — the shared helper pins the default Options. Logs are discarded: the
 // flood scenarios produce thousands of queue-full warnings, and writing those
@@ -258,9 +280,11 @@ func TestDepthReseedRateIsBounded(t *testing.T) {
 
 	// Sustained gap flood on one symbol: U jumps by two every frame, so the
 	// diff is always ahead of lastUpdateID+1 and the book stays unseeded.
-	// Each batch is consumed before virtual time steps forward, so the gate
-	// sees a diff stream spread over the 25 virtual seconds, not a burst in
-	// one frozen instant.
+	// Each batch is consumed — the gate has counted every diff — before virtual
+	// time steps forward, so the gate sees a diff stream spread over the 25
+	// virtual seconds, not a burst in one frozen instant. Waiting on the gate's
+	// own trigger count (not the queue length) is what makes that ordering a
+	// fact: the dispatcher dequeues a frame before it reaches the gate.
 	u := int64(1000)
 	frames := 0
 	for frames < burstFrames {
@@ -269,20 +293,16 @@ func TestDepthReseedRateIsBounded(t *testing.T) {
 		rest.setSeq(u)
 		frames++
 		if frames%stepEvery == 0 {
-			waitForBinance(t, "the batch to be consumed", 10*time.Second, func() bool {
-				st, ok := b.Stats(MarketPerp)
-				return ok && st.QueueLen == 0
-			})
+			waitReseedTriggers(t, b, uint64(frames), 5*time.Second,
+				fmt.Sprintf("the gate to consume the batch ending at frame %d", frames))
 			clk.Advance(clockStep)
 		}
 	}
 	burstFor := time.Duration(frames/stepEvery) * clockStep
 
-	// Let the dispatcher consume the flood before reading the ledger: without
-	// this the counts would describe an arbitrary prefix of the burst.
-	waitForBinance(t, "the burst to reach the gate", 10*time.Second, func() bool {
-		return b.DepthReseedStats().Triggers >= uint64(frames)/2
-	})
+	// Every published diff has already been observed by the gate: the last
+	// batch wait ran after the final frame and required Triggers >= frames.
+	// Drain the queue so the ledger is read from a settled dispatcher.
 	waitForBinance(t, "the queued backlog to drain", 10*time.Second, func() bool {
 		st, ok := b.Stats(MarketPerp)
 		return ok && st.QueueLen == 0
