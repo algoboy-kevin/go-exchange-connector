@@ -147,6 +147,11 @@ type Client struct {
 	// timestamp. Updated by SyncTime.
 	timeOffset atomic.Int64
 
+	// clock is the local time source for signed timestamps. New sets it to
+	// time.Now; tests replace it so a timestamp can be asserted exactly
+	// instead of against a wall-clock window.
+	clock func() time.Time
+
 	usageMu    sync.Mutex
 	usedWeight map[string]int64
 	orderCount map[string]int64
@@ -188,6 +193,7 @@ func New(cfg Config) (*Client, error) {
 		apiSecret:  cfg.APISecret,
 		recvWindow: recv,
 		http:       hc,
+		clock:      time.Now,
 		usedWeight: map[string]int64{},
 		orderCount: map[string]int64{},
 	}, nil
@@ -200,7 +206,7 @@ func (c *Client) BaseURL() string { return c.baseURL }
 func (c *Client) hasCredentials() bool { return c.apiKey != "" && c.apiSecret != "" }
 
 // now is the signed-timestamp clock: local ms plus the SyncTime offset.
-func (c *Client) now() int64 { return time.Now().UnixMilli() + c.timeOffset.Load() }
+func (c *Client) now() int64 { return c.clock().UnixMilli() + c.timeOffset.Load() }
 
 // ─────────────────────────────────────────────────────────────
 // Signed-query construction
@@ -380,12 +386,12 @@ func (c *Client) Usage() Usage {
 // server-local clock offset used for the timestamp on every later signed
 // request. The offset is computed from the midpoint of the round trip.
 func (c *Client) SyncTime(ctx context.Context) error {
-	before := time.Now().UnixMilli()
+	before := c.clock().UnixMilli()
 	body, err := c.do(ctx, http.MethodGet, "/api/v3/time", nil, false)
 	if err != nil {
 		return err
 	}
-	after := time.Now().UnixMilli()
+	after := c.clock().UnixMilli()
 	var out struct {
 		ServerTime int64 `json:"serverTime"`
 	}

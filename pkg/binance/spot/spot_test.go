@@ -147,6 +147,10 @@ func TestParamsKeepInsertionOrder(t *testing.T) {
 func TestSignedRequestShape(t *testing.T) {
 	f := newFake(t, serveFile(t, "new_order_result.json"))
 	c := f.client(t)
+	// Fixed local clock: the signed timestamp is asserted exactly, not against
+	// a wall-clock window.
+	const fixedMs = int64(1700000000123)
+	c.clock = func() time.Time { return time.UnixMilli(fixedMs) }
 	_, err := c.NewOrder(context.Background(), OrderReq{
 		Symbol: "BTCUSDT", Side: SideBuy, Type: TypeLimit, TimeInForce: TIFGTC,
 		Quantity: "0.001", Price: "50000.10", NewClientOrderID: "my-id_1",
@@ -186,8 +190,8 @@ func TestSignedRequestShape(t *testing.T) {
 		t.Fatalf("defaults: %v", q)
 	}
 	ts, _ := strconv.ParseInt(q.Get("timestamp"), 10, 64)
-	if d := time.Now().UnixMilli() - ts; d < -2000 || d > 5000 {
-		t.Fatalf("timestamp off by %d ms", d)
+	if ts != fixedMs {
+		t.Fatalf("timestamp = %d, want the local clock %d (offset 0)", ts, fixedMs)
 	}
 }
 
@@ -244,15 +248,17 @@ func TestNewConfig(t *testing.T) {
 }
 
 func TestSyncTimeOffsetAppliesToTimestamp(t *testing.T) {
-	var serverAhead int64 = 60_000
+	const serverAhead int64 = 60_000
+	const localMs = int64(1700000000000)
 	f := newFake(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v3/time" {
-			_, _ = w.Write([]byte(`{"serverTime":` + strconv.FormatInt(time.Now().UnixMilli()+serverAhead, 10) + `}`))
+			_, _ = w.Write([]byte(`{"serverTime":` + strconv.FormatInt(localMs+serverAhead, 10) + `}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{}`))
 	})
 	c := f.client(t)
+	c.clock = func() time.Time { return time.UnixMilli(localMs) }
 	if err := c.SyncTime(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -261,8 +267,8 @@ func TestSyncTimeOffsetAppliesToTimestamp(t *testing.T) {
 	}
 	q, _ := url.ParseQuery(f.last().rawQuery)
 	ts, _ := strconv.ParseInt(q.Get("timestamp"), 10, 64)
-	if d := ts - time.Now().UnixMilli() - serverAhead; d < -1000 || d > 1000 {
-		t.Fatalf("timestamp not offset: delta %d", d)
+	if want := localMs + serverAhead; ts != want {
+		t.Fatalf("timestamp = %d, want local clock %d + server offset %d = %d", ts, localMs, serverAhead, want)
 	}
 }
 
