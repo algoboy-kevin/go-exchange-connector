@@ -131,6 +131,7 @@ func New(isLive bool, cfg Config, now func() time.Time) *PolymarketConnector {
 	if now != nil {
 		pc.Connector.Now = now
 	}
+	pc.series.now = pc.Connector.Now
 
 	return pc
 }
