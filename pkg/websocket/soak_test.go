@@ -26,104 +26,28 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"runtime"
-	"runtime/pprof"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	testsoak "github.com/algoboy-kevin/go-exchange-connector/internal/testsoak"
 	coderws "github.com/coder/websocket"
 )
 
 // ─────────────────────────────────────────────────────────────
 // Environment / PRNG / leak helpers
 // ─────────────────────────────────────────────────────────────
-
-func soakParams(t *testing.T) (seed int64, dur time.Duration) {
-	t.Helper()
-	if os.Getenv("CONNECTOR_SOAK") != "1" {
-		t.Skip("chaos soak: set CONNECTOR_SOAK=1 to run")
-	}
-	seed = 1
-	if s := os.Getenv("CONNECTOR_SOAK_SEED"); s != "" {
-		v, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			t.Fatalf("CONNECTOR_SOAK_SEED=%q: %v", s, err)
-		}
-		seed = v
-	}
-	secs := 20
-	if s := os.Getenv("CONNECTOR_SOAK_SECONDS"); s != "" {
-		v, err := strconv.Atoi(s)
-		if err != nil || v <= 0 {
-			t.Fatalf("CONNECTOR_SOAK_SECONDS=%q: want a positive integer", s)
-		}
-		secs = v
-	}
-	t.Logf("soak: seed=%d duration=%ds", seed, secs)
-	return seed, time.Duration(secs) * time.Second
-}
-
-// stormRNG is a small xorshift so a seed replays identically on any Go
-// version (math/rand's algorithm is stable, but this keeps the report exact).
-type stormRNG struct {
-	mu sync.Mutex
-	s  uint64
-}
-
-func newStormRNG(seed int64) *stormRNG {
-	s := uint64(seed)*0x9E3779B97F4A7C15 + 0x2545F4914F6CDD1D
-	if s == 0 {
-		s = 0x9E3779B97F4A7C15
-	}
-	return &stormRNG{s: s}
-}
-
-func (r *stormRNG) next() uint64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.s ^= r.s << 13
-	r.s ^= r.s >> 7
-	r.s ^= r.s << 17
-	return r.s
-}
-
-func (r *stormRNG) intn(n int) int {
-	if n <= 0 {
-		return 0
-	}
-	return int(r.next() % uint64(n))
-}
-
-func (r *stormRNG) duration(min, max time.Duration) time.Duration {
-	if max <= min {
-		return min
-	}
-	return min + time.Duration(r.next()%uint64(max-min))
-}
-
-// assertNoLeak fails unless the goroutine count settles back to baseline.
-func assertNoLeak(t *testing.T, what string, baseline int) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		n := runtime.NumGoroutine()
-		if n <= baseline {
-			t.Logf("%s: goroutines=%d (baseline %d) after teardown", what, n, baseline)
-			return
-		}
-		if time.Now().After(deadline) {
-			var b strings.Builder
-			_ = pprof.Lookup("goroutine").WriteTo(&b, 1)
-			t.Fatalf("%s: goroutines=%d after teardown, baseline=%d\n%s", what, n, baseline, b.String())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
+//
+// The soak environment contract (CONNECTOR_SOAK / CONNECTOR_SOAK_SECONDS /
+// CONNECTOR_SOAK_SEED), the seeded PRNG and the post-teardown goroutine-leak
+// check are shared by all four venues in internal/testsoak. They were
+// byte-identical across the four soak files except for their names, so they
+// live in one package and cannot drift apart. What remains here is the fake
+// venue and the scenario: those are the proof this soak exists for, and they
+// stay in this package.
 
 // ─────────────────────────────────────────────────────────────
 // Chaotic loopback venue
@@ -141,7 +65,7 @@ const (
 type chaosVenue struct {
 	url string
 	srv *httptest.Server
-	rng *stormRNG
+	rng *testsoak.RNG
 
 	holdMin, holdMax time.Duration
 
@@ -155,7 +79,7 @@ type chaosVenue struct {
 	stopOnce sync.Once
 }
 
-func newChaosVenue(t *testing.T, rng *stormRNG, holdMin, holdMax time.Duration) *chaosVenue {
+func newChaosVenue(t *testing.T, rng *testsoak.RNG, holdMin, holdMax time.Duration) *chaosVenue {
 	t.Helper()
 	v := &chaosVenue{rng: rng, holdMin: holdMin, holdMax: holdMax, stop: make(chan struct{})}
 	v.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -223,7 +147,7 @@ func newChaosVenue(t *testing.T, rng *stormRNG, holdMin, holdMax time.Duration) 
 				}
 			}(c)
 			select {
-			case <-time.After(v.rng.duration(v.holdMin, v.holdMax)):
+			case <-time.After(v.rng.Duration(v.holdMin, v.holdMax)):
 			case <-v.stop:
 			}
 			v.countDrop()
@@ -271,8 +195,8 @@ func (v *chaosVenue) shutdown() {
 // ─────────────────────────────────────────────────────────────
 
 func TestSoakWebsocketChaos(t *testing.T) {
-	seed, total := soakParams(t)
-	rng := newStormRNG(seed)
+	seed, total := testsoak.Params(t)
+	rng := testsoak.NewRNG(seed)
 
 	deadline := time.Now().Add(total)
 	stormFor := total * 6 / 10
@@ -288,7 +212,7 @@ func TestSoakWebsocketChaos(t *testing.T) {
 
 // runReconnectStorm holds one manager against the chaotic venue and asserts the
 // dial rate stays within the backoff policy's bound.
-func runReconnectStorm(t *testing.T, rng *stormRNG, dur time.Duration) {
+func runReconnectStorm(t *testing.T, rng *testsoak.RNG, dur time.Duration) {
 	t.Helper()
 	baseline := runtime.NumGoroutine()
 
@@ -400,14 +324,14 @@ func runReconnectStorm(t *testing.T, rng *stormRNG, dur time.Duration) {
 		// reaches OnConnect; one such miss is allowed, many mean lost callbacks.
 		t.Fatalf("storm: OnConnect fired %d times for %d accepted handshakes", connects.Load(), dialed)
 	}
-	assertNoLeak(t, "storm", baseline)
+	testsoak.AssertNoLeak(t, "storm", baseline)
 }
 
 // ─────────────────────────────────────────────────────────────
 // Scenario 2: NoReconnect never redials
 // ─────────────────────────────────────────────────────────────
 
-func runNoReconnect(t *testing.T, rng *stormRNG) {
+func runNoReconnect(t *testing.T, rng *testsoak.RNG) {
 	t.Helper()
 	baseline := runtime.NumGoroutine()
 
@@ -460,7 +384,7 @@ func runNoReconnect(t *testing.T, rng *stormRNG) {
 	if took > 2*time.Second {
 		t.Fatalf("NoReconnect: Close() took %v (> 2s)", took)
 	}
-	assertNoLeak(t, "no-reconnect", baseline)
+	testsoak.AssertNoLeak(t, "no-reconnect", baseline)
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -469,7 +393,7 @@ func runNoReconnect(t *testing.T, rng *stormRNG) {
 
 // runCloseInEveryState cycles the four states the card names until the budget
 // runs out: dialling, connected, reconnect-wait and after a failed first dial.
-func runCloseInEveryState(t *testing.T, rng *stormRNG, budget time.Duration) {
+func runCloseInEveryState(t *testing.T, rng *testsoak.RNG, budget time.Duration) {
 	t.Helper()
 	type result struct {
 		state string
@@ -513,7 +437,7 @@ func runCloseInEveryState(t *testing.T, rng *stormRNG, budget time.Duration) {
 }
 
 // dialingVenue accepts only after a delay, so a Close lands mid-handshake.
-func closeWhileDialing(t *testing.T, rng *stormRNG) time.Duration {
+func closeWhileDialing(t *testing.T, rng *testsoak.RNG) time.Duration {
 	t.Helper()
 	var conns []*coderws.Conn
 	var mu sync.Mutex
@@ -522,7 +446,7 @@ func closeWhileDialing(t *testing.T, rng *stormRNG) time.Duration {
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(rng.duration(200*time.Millisecond, 500*time.Millisecond)):
+		case <-time.After(rng.Duration(200*time.Millisecond, 500*time.Millisecond)):
 		case <-release:
 			return
 		}
@@ -561,7 +485,7 @@ func closeWhileDialing(t *testing.T, rng *stormRNG) time.Duration {
 
 	connectDone := make(chan error, 1)
 	go func() { connectDone <- ws.Connect(context.Background(), url, opts) }()
-	time.Sleep(rng.duration(20*time.Millisecond, 80*time.Millisecond))
+	time.Sleep(rng.Duration(20*time.Millisecond, 80*time.Millisecond))
 	start := time.Now()
 	ws.Close()
 	took := time.Since(start)
@@ -576,11 +500,11 @@ func closeWhileDialing(t *testing.T, rng *stormRNG) time.Duration {
 	// The venue handler may still be sleeping out its accept delay: shut the
 	// server down before counting goroutines.
 	shutdown()
-	assertNoLeak(t, "close-dialing", baseline)
+	testsoak.AssertNoLeak(t, "close-dialing", baseline)
 	return took
 }
 
-func closeWhileConnected(t *testing.T, rng *stormRNG) time.Duration {
+func closeWhileConnected(t *testing.T, rng *testsoak.RNG) time.Duration {
 	t.Helper()
 	v := newChaosVenue(t, rng, 5*time.Second, 6*time.Second) // held past the scenario
 	baseline := runtime.NumGoroutine()
@@ -604,13 +528,13 @@ func closeWhileConnected(t *testing.T, rng *stormRNG) time.Duration {
 	took := time.Since(start)
 	cancel()
 	v.shutdown()
-	assertNoLeak(t, "close-connected", baseline)
+	testsoak.AssertNoLeak(t, "close-connected", baseline)
 	return took
 }
 
 // closeDuringReconnectWait parks the manager in a long backoff wait (the venue
 // refuses everything after the first connection) and closes there.
-func closeDuringReconnectWait(t *testing.T, rng *stormRNG) time.Duration {
+func closeDuringReconnectWait(t *testing.T, rng *testsoak.RNG) time.Duration {
 	t.Helper()
 	v := newChaosVenue(t, rng, 20*time.Millisecond, 30*time.Millisecond)
 	baseline := runtime.NumGoroutine()
@@ -633,7 +557,7 @@ func closeDuringReconnectWait(t *testing.T, rng *stormRNG) time.Duration {
 	for ws.Status() != StatusDisconnected && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	time.Sleep(rng.duration(50*time.Millisecond, 150*time.Millisecond))
+	time.Sleep(rng.Duration(50*time.Millisecond, 150*time.Millisecond))
 	before, _, _ := v.counts()
 	start := time.Now()
 	ws.Close()
@@ -645,11 +569,11 @@ func closeDuringReconnectWait(t *testing.T, rng *stormRNG) time.Duration {
 	if after != before {
 		t.Fatalf("redial after Close(): requests %d -> %d", before, after)
 	}
-	assertNoLeak(t, "close-reconn-wait", baseline)
+	testsoak.AssertNoLeak(t, "close-reconn-wait", baseline)
 	return took
 }
 
-func closeAfterFailedDial(t *testing.T, rng *stormRNG) time.Duration {
+func closeAfterFailedDial(t *testing.T, rng *testsoak.RNG) time.Duration {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -671,7 +595,7 @@ func closeAfterFailedDial(t *testing.T, rng *stormRNG) time.Duration {
 	ws.Close()
 	took := time.Since(start)
 	srv.Close()
-	assertNoLeak(t, "close-failed-dial", baseline)
+	testsoak.AssertNoLeak(t, "close-failed-dial", baseline)
 	return took
 }
 
