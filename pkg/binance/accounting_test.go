@@ -517,6 +517,7 @@ func TestBinanceDepthDropSelfHeals(t *testing.T) {
 	var mu sync.Mutex
 	var events []*connector.BinanceDepthEvent
 	gate := make(chan struct{})
+	blocked := make(chan struct{})
 	d := func(ev any) {
 		e, ok := ev.(*connector.BinanceDepthEvent)
 		if !ok {
@@ -526,12 +527,13 @@ func TestBinanceDepthDropSelfHeals(t *testing.T) {
 		events = append(events, e)
 		n := len(events)
 		mu.Unlock()
-		if n == 3 { // seed, diff 101, diff 102 -> stall here
+		if n == 3 { // third delivered event (seed + two diffs, or three diffs) -> park
+			close(blocked)
 			<-gate
 		}
 	}
 
-	b, _ := newLoopbackBinance(t, v, rest.url, queue, d, func(b *WSBinance) {
+	b, pub := newLoopbackBinance(t, v, rest.url, queue, d, func(b *WSBinance) {
 		b.SubscribeDepth(context.Background(), MarketPerp, []string{"BTCUSDT"})
 	})
 	waitForBinance(t, "the loopback connection", 5*time.Second, func() bool { return v.numConns() == 1 })
@@ -543,12 +545,45 @@ func TestBinanceDepthDropSelfHeals(t *testing.T) {
 		return len(events) >= 1 && events[0].FrameID == 0 && events[0].LastUpdateID == 100
 	})
 
-	for i := int64(101); i < 101+burst; i++ {
+	// Prime three frames so the dispatcher parks on its third event before the
+	// rest of the burst exists. Without that, the reader can fill the queue
+	// and drop frames while the dispatcher is still draining; a later dequeue
+	// then creates room, a later frame is enqueued into that room, and the
+	// drop is no longer a suffix — the reveal stops being the first frame
+	// that sees the hole.
+	for i := int64(101); i <= 103; i++ {
 		v.write(t, 0, depthDiff(i))
 	}
-	waitForBinance(t, "the burst to be read", 5*time.Second, func() bool {
-		st, _ := b.Stats(MarketPerp)
-		return st.FramesRead == burst
+	<-blocked
+	for i := int64(104); i < 101+burst; i++ {
+		v.write(t, 0, depthDiff(i))
+	}
+	// Wait until every burst frame has been classified: stamped, then either
+	// dropped or enqueued — nothing still between stamping and enqueueing.
+	// The dispatcher is already parked (it blocked on its third event before
+	// the bulk existed), so it cannot drain between a drop and a later
+	// enqueue: the queue fills and stays full, the dropped frames are a
+	// suffix of the burst, and the queued frames are the last ones enqueued,
+	// contiguous with the delivered prefix. That ordering is what makes the
+	// reveal frame below the *first* frame that can see the hole. Releasing
+	// the gate earlier is the subtle version of the original flake: a frame
+	// stamped before the gate closes but not yet enqueued can land in a queue
+	// that refilled after a drop, and then it — not the reveal — becomes the
+	// gap, changing which frame triggers the re-seed.
+	waitForBinance(t, "the burst to be classified", 5*time.Second, func() bool {
+		st := pub.fa.Snapshot()
+		mu.Lock()
+		delivered := 0
+		for _, e := range events {
+			if e.FrameID > 0 {
+				delivered++
+			}
+		}
+		mu.Unlock()
+		// read == burst and the identity below leave no frame between
+		// stamping and enqueueing: read == delivered + dropped + queued.
+		return st.FramesRead == burst &&
+			st.FramesRead-st.FramesDropped == uint64(delivered)+uint64(st.QueueLen)
 	})
 
 	st, _ := b.Stats(MarketPerp)
@@ -557,15 +592,23 @@ func TestBinanceDepthDropSelfHeals(t *testing.T) {
 	}
 
 	close(gate)
-	waitForBinance(t, "the queued diffs to apply", 5*time.Second, func() bool {
+	// The queued suffix is contiguous with the delivered prefix, so draining
+	// it cannot itself trigger a re-seed. The observable end state is the
+	// accounting identity with the queue empty: every frame the read loop
+	// stamped is delivered or dropped, i.e. nothing is queued or in flight.
+	// A trigger frame would be neither (the gap path consumes it), so this
+	// wait also establishes that the reveal is still the first gap.
+	waitForBinance(t, "the queued diffs to be consumed", 5*time.Second, func() bool {
+		st := pub.fa.Snapshot()
 		mu.Lock()
-		defer mu.Unlock()
+		delivered := 0
 		for _, e := range events {
-			if e.FrameID > 0 && e.LastUpdateID == 110 {
-				return true
+			if e.FrameID > 0 {
+				delivered++
 			}
 		}
-		return false
+		mu.Unlock()
+		return st.QueueLen == 0 && delivered == int(st.FramesRead-st.FramesDropped)
 	})
 
 	// One frame past the hole: this is what reveals the loss.
