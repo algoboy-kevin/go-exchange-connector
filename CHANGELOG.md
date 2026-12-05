@@ -6,6 +6,20 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.12.1] — 2026-12-05
+
+No code change. The 0.12.0 squash commit carried an agent-added
+`Co-authored-by: Hermes <hermes@nousresearch.com>` trailer; GitHub resolves that address to an
+unrelated account, so the commit appeared to be co-authored by a stranger and that account surfaced in
+the repository's contributor list. `main` and `development` were rewritten from `dce856c` onward to
+drop the trailer (every tree hash is identical to its 0.12.0 counterpart), and this tag re-points the
+release at the clean history.
+
+- `v0.12.0` is unchanged on the registry and in the module proxy (a published version is immutable);
+  its commit object stays reachable through the old tag. Only the default-branch history and the
+  contributor list are affected.
+- No source file differs from `v0.12.0` apart from `version.go` and this entry.
+
 ## [0.12.0] — 2026-12-04
 
 Repository standard, test-lane restructure and the requirement corpus. **No exported API change**: no
