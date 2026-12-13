@@ -4,6 +4,15 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.13.0] — 2026-12-13
+
+Bulk public market data on Binance USDⓈ-M futures. **Additive**: no exported symbol is removed or
+changed; three methods, three types, a validation error and its predicate, and one field on
+`APIError` are added, and `connector.Version` is `0.13.0`. No new dependency and no signature change,
+so a consumer needs no migration beyond the `replace` it already carries.
+
 ### Added
 
 - `pkg/binance/futures`: bulk public market data — `Ticker24h`, `BookTicker` and
@@ -31,6 +40,46 @@ All notable changes to this module. Format follows Keep a Changelog.
   `fapi.asterdex.com` for the three endpoints (single-symbol and all-symbols forms), with
   provenance and the published weights in `testdata/SOURCES.md`. The Aster capture pins the
   claim that Aster answers the same paths with the same JSON, so it needs no shim.
+
+### Measured at cut (2026-12-13, `0395111`, 8-core host, `GOMAXPROCS=2`, `-p 2`, load average 4.4)
+
+- `make check` (fmt-check → vet → default lane → build) 48.5 s, exit 0.
+- `make test` (the default lane on its own) 14.5 s, exit 0.
+- `make test-race` 75.1 s, exit 0.
+- `make acceptance` 14.8 s, exit 0 — `pkg/websocket` 6.26 s (reconnect latency after a stable drop)
+  and `pkg/hyperliquid` 5.56 s (pacing).
+- `david validate` 31 files, 0 problems; `david check` 0 errors, 0 warnings.
+- The wall clocks include compilation and were taken while other lanes were live on this laptop (the
+  load average read 4.43 when `make test` was timed), so they are an order of magnitude for a warm
+  build cache on this host, not a capacity claim.
+
+### In scope, not yet landed
+
+- `Ticker24h`'s all-symbols form is the heaviest public market-data call the venue has (weight 40,
+  `pkg/binance/futures/market.go:40`). It ships, but nothing here schedules it: a bulk refresh loop is
+  the caller's pacing problem, and two overlapping refreshes are not deduplicated.
+- No all-symbols **stream** variant. The bulk forms are REST snapshots; `pkg/binance/futures` has no
+  combined subscription (`!ticker@arr`, `!bookTicker`), so live whole-universe updates still mean one
+  stream per symbol or a separate subscription outside this module.
+- No bulk depth. The module's only `GET /fapi/v1/depth` call is the per-symbol snapshot that seeds an
+  L2 book in `pkg/binance` (`binance.go:1297`), and the futures package has no depth method at all —
+  which is why gmb (go-market-beta) keeps per-symbol depth as a fallback in its ingest-budget table
+  (`S7`), taken only if a card proves the top-of-book pair is insufficient.
+
+### Known limits at cut
+
+- `X-MBX-USED-WEIGHT-1M` is not accurate for `bookTicker` — the venue says so, and `BookTicker`'s doc
+  comment repeats it (`pkg/binance/futures/market.go:74`) — so `Usage()` under-reports after a
+  `BookTicker` call. Treat the weight figure as an estimate there, not as headroom to spend.
+- The venue's multi-symbol `symbols` JSON parameter is **not** sent by this client: one symbol or all,
+  nothing in between, and asking for two or more is a local `ValidationError` before anything goes on
+  the wire (`market.go:146`).
+- Weights 40 / 5 / 10 and 1 / 2 / 1 are Binance's own published numbers, carried in the fixtures'
+  `SOURCES.md` (`testdata/SOURCES.md:38`); Aster is recorded as answering the same paths with the same
+  JSON, not as having been weight-checked.
+- Verification is offline: the fixtures were captured from `fapi.binance.com` and
+  `fapi.asterdex.com` with unauthenticated `GET`s, and every test replays them through `httptest`. No
+  test dials a venue.
 
 ## [0.12.1] — 2026-12-05
 
