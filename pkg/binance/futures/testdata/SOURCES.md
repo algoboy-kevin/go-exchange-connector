@@ -1,0 +1,48 @@
+# testdata sources
+
+JSON cannot carry comments, so the provenance is recorded here. These fixtures back
+`market_test.go` (bulk market data: ticker/24hr, ticker/bookTicker, premiumIndex).
+
+## Recorded from the venues
+
+Captured `2026-12-13T07:27Z` with plain unauthenticated `GET` (no key, no order, no
+`-live` flag): the public market-data routes need no signature.
+
+| file | endpoint | host |
+| --- | --- | --- |
+| `ticker24h.json` | `GET /fapi/v1/ticker/24hr` (all symbols) | `https://fapi.binance.com` |
+| `ticker24h_symbol.json` | `GET /fapi/v1/ticker/24hr?symbol=BTCUSDT` | `https://fapi.binance.com` |
+| `book_ticker.json` | `GET /fapi/v1/ticker/bookTicker` (all symbols) | `https://fapi.binance.com` |
+| `book_ticker_symbol.json` | `GET /fapi/v1/ticker/bookTicker?symbol=BTCUSDT` | `https://fapi.binance.com` |
+| `premium_index.json` | `GET /fapi/v1/premiumIndex` (all symbols) | `https://fapi.binance.com` |
+| `premium_index_symbol.json` | `GET /fapi/v1/premiumIndex?symbol=BTCUSDT` | `https://fapi.binance.com` |
+| `aster_ticker24h.json` | `GET /fapi/v1/ticker/24hr` (all symbols) | `https://fapi.asterdex.com` |
+| `aster_book_ticker.json` | `GET /fapi/v1/ticker/bookTicker` (all symbols) | `https://fapi.asterdex.com` |
+| `aster_premium_index.json` | `GET /fapi/v1/premiumIndex` (all symbols) | `https://fapi.asterdex.com` |
+
+The all-symbols answers hold 826 (Binance) and 647 / 586 / 769 (Aster) entries. Each
+file here keeps the `BTCUSDT`, `ETHUSDT` and `SOLUSDT` entries of that capture — the
+keys and values are exactly as the venue sent them, nothing rewritten, no value
+adjusted. `aster_*` keeps `BTCUSDT` and `ETHUSDT`.
+
+The two venues answered the same three paths with the same JSON key set (checked
+across every entry of both captures, not just the kept ones), which is what
+`TestBulkMarketAsterShape` pins: Aster needs no separate decode path.
+
+## Synthetic
+
+| file | why it is not a recording |
+| --- | --- |
+| `premium_index_partial.json` | The Binance and Aster captures of the day carried all fields on every symbol, so the "wire omitted this field" case does not occur in them. This file is the `premium_index.json` capture with `estimatedSettlePrice` and `lastFundingRate` deleted from the `ETHUSDT` entry; every remaining value is the recorded one. It exists only to prove an absent field decodes to nil rather than to `""` or `0` (`TestPremiumIndexAbsentFieldsStayNil`). |
+
+## Weights cited in the method docs
+
+From Binance's own connector source, `clients/derivatives-trading-usds-futures/src/rest-api/modules/market-data-api.ts`
+at commit `e185a015dc3eae6225e9525f6f928422ff794d0c` (generated from the venue's OpenAPI
+document, the weight annotations the public docs print):
+
+| endpoint | with `symbol` | without `symbol` |
+| --- | --- | --- |
+| `/fapi/v1/ticker/24hr` | 1 | 40 |
+| `/fapi/v1/ticker/bookTicker` | 2 | 5 |
+| `/fapi/v1/premiumIndex` | 1 | 10 |

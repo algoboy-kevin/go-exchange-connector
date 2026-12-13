@@ -4,15 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // APIError is a Binance error response: the HTTP status plus the parsed
 // {"code","msg"} body. Code is 0 when the body was not a Binance error object
 // (e.g. an HTML gateway error).
+//
+// RetryAfter is the venue's Retry-After header as a duration: Binance sends it
+// on a 429 ("too many requests") and on the 418 that follows repeated 429s, so
+// a caller can wait exactly as long as the venue asked instead of guessing.
+// It is 0 when the response carried no such header or an unparsable value.
 type APIError struct {
 	HTTPStatus int
 	Code       int
 	Msg        string
+	RetryAfter time.Duration
 }
 
 func (e *APIError) Error() string {
@@ -26,6 +33,24 @@ func (e *APIError) Error() string {
 type ConfigError struct{ Reason string }
 
 func (e *ConfigError) Error() string { return "binance futures: " + e.Reason }
+
+// ValidationError is a request that failed local validation. Nothing was sent.
+// It mirrors the spot client's type of the same name so a caller that handles
+// both packages classifies a malformed argument the same way.
+type ValidationError struct{ Reason string }
+
+func (e *ValidationError) Error() string { return "binance futures: invalid request: " + e.Reason }
+
+func invalidf(format string, args ...any) error {
+	return &ValidationError{Reason: fmt.Sprintf(format, args...)}
+}
+
+// IsValidation reports whether err is a local validation failure (nothing was
+// sent, so retrying with the same arguments cannot succeed).
+func IsValidation(err error) bool {
+	var ve *ValidationError
+	return errors.As(err, &ve)
+}
 
 // errNoServerTime is returned by SyncTime when the server clock could not be
 // read (treated as an uncertain/transport condition).
