@@ -1,0 +1,38 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "priceChange": "886.8",
+    "priceChangePercent": "1.863",
+    "weightedAvgPrice": "47934.4",
+    "lastPrice": "48474.8",
+    "lastQty": "0.247",
+    "openPrice": "47588.0",
+    "highPrice": "48714.7",
+    "lowPrice": "47362.1",
+    "volume": "5765.918",
+    "quoteVolume": "276385954.98",
+    "openTime": 1797060360000,
+    "closeTime": 1797146784500,
+    "firstId": 151983025,
+    "lastId": 152019593,
+    "count": 36553
+  },
+  {
+    "symbol": "ETHUSDT",
+    "priceChange": "27.24",
+    "priceChangePercent": "1.863",
+    "weightedAvgPrice": "1468.58",
+    "lastPrice": "1489.46",
+    "lastQty": "0.403",
+    "openPrice": "1462.22",
+    "highPrice": "1496.66",
+    "lowPrice": "1451.21",
+    "volume": "118795.899",
+    "quoteVolume": "174461535.61",
+    "openTime": 1797060360000,
+    "closeTime": 1797146783200,
+    "firstId": 88865127,
+    "lastId": 88890826,
+    "count": 25695
+  }
+]

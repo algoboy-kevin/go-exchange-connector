@@ -215,23 +215,49 @@ func (c *Client) do(ctx context.Context, method, path string, p *params, signed 
 		return nil, &transportError{err: rerr}
 	}
 	if resp.StatusCode >= 400 {
-		return nil, parseAPIError(resp.StatusCode, body)
+		return nil, parseAPIError(resp.StatusCode, resp.Header, body)
 	}
 	return body, nil
 }
 
 // parseAPIError turns an error response body into an *APIError. Binance error
 // bodies are {"code":N,"msg":"..."}; anything else (e.g. an HTML 502) keeps
-// the HTTP status and the raw body as the message.
-func parseAPIError(status int, body []byte) *APIError {
+// the HTTP status and the raw body as the message. The Retry-After header, sent
+// on a 429 and on the 418 that follows repeated 429s, is carried on the error
+// as a duration so the caller waits exactly as long as the venue asked.
+func parseAPIError(status int, h http.Header, body []byte) *APIError {
+	retryAfter := parseRetryAfter(h.Get("Retry-After"))
 	var e struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
 	if err := json.Unmarshal(body, &e); err == nil && (e.Code != 0 || e.Msg != "") {
-		return &APIError{HTTPStatus: status, Code: e.Code, Msg: e.Msg}
+		return &APIError{HTTPStatus: status, Code: e.Code, Msg: e.Msg, RetryAfter: retryAfter}
 	}
-	return &APIError{HTTPStatus: status, Msg: strings.TrimSpace(string(body))}
+	return &APIError{HTTPStatus: status, Msg: strings.TrimSpace(string(body)), RetryAfter: retryAfter}
+}
+
+// parseRetryAfter parses a Retry-After header. Binance sends delay-seconds
+// (an integer number of seconds) on 429/418; the HTTP-date form is accepted
+// too. Anything else — no header, a negative count, an unparsable value —
+// yields 0, which callers must read as "the venue did not say".
+func parseRetryAfter(raw string) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if secs, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		if secs <= 0 {
+			return 0
+		}
+		return time.Duration(secs) * time.Second
+	}
+	if t, err := http.ParseTime(raw); err == nil {
+		if d := time.Until(t); d > 0 {
+			return d
+		}
+	}
+	return 0
 }
 
 // recordUsage stores the rate-limit headers carried by every response.

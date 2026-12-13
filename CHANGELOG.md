@@ -4,7 +4,33 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `pkg/binance/futures`: bulk public market data — `Ticker24h`, `BookTicker` and
+  `PremiumIndex` over `GET /fapi/v1/ticker/24hr`, `GET /fapi/v1/ticker/bookTicker` and
+  `GET /fapi/v1/premiumIndex`. With no symbol each method asks for every listed symbol in
+  **one** request (weight 40 / 5 / 10 on Binance USDⓈ-M, the numbers its own connector
+  annotates) and returns a slice; with one symbol the same method sends `?symbol=` and
+  returns a one-element slice (weight 1 / 2 / 1). The whole-universe forms exist so a bulk
+  refresh does not spend one call per symbol against the IP weight budget.
+- `pkg/binance/futures`: `Ticker24h`, `BookTicker` and `PremiumIndex` types. Decimals stay
+  strings as everywhere in the package, and every numeric field is a pointer, so a field
+  the venue omits (no funding rate, no estimated settle price away from settlement) stays
+  `nil` instead of being read as zero.
+- `pkg/binance/futures`: `APIError.RetryAfter` carries the venue's `Retry-After` header —
+  delay-seconds, the form Binance sends on 429/418, or the HTTP-date form — so a rate-limited
+  caller waits exactly as long as the venue asked. Parsed for every error response, not only
+  the market-data routes.
+- `pkg/binance/futures`: `ValidationError` and `IsValidation`, mirroring the spot client, so an
+  argument the venue cannot be asked for (more than one symbol to these endpoints, an empty or
+  query-breaking symbol) is refused locally and nothing is sent.
+
+### Tests
+
+- `pkg/binance/futures/testdata/`: payloads recorded from `fapi.binance.com` and
+  `fapi.asterdex.com` for the three endpoints (single-symbol and all-symbols forms), with
+  provenance and the published weights in `testdata/SOURCES.md`. The Aster capture pins the
+  claim that Aster answers the same paths with the same JSON, so it needs no shim.
 
 ## [0.12.1] — 2026-12-05
 

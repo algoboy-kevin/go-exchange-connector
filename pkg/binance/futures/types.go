@@ -85,6 +85,69 @@ type Filter struct {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Bulk market data: ticker/24hr, ticker/bookTicker, premiumIndex
+// ─────────────────────────────────────────────────────────────
+
+// Ticker24h is one symbol's 24-hour rolling statistics, as returned by
+// GET /fapi/v1/ticker/24hr — either the single-symbol object or one element of
+// the all-symbols array. Decimals are strings exactly as the venue sends them.
+//
+// Every numeric field is a pointer: the venue omits fields for some symbols
+// (settlement and pre-listing states carry no 24-hour window), and an absent
+// field must stay nil rather than be read as zero. `omitempty` on the struct
+// would not do — it is a marshalling tag and says nothing about decoding.
+type Ticker24h struct {
+	Symbol             string  `json:"symbol"`
+	PriceChange        *string `json:"priceChange"`
+	PriceChangePercent *string `json:"priceChangePercent"`
+	WeightedAvgPrice   *string `json:"weightedAvgPrice"`
+	LastPrice          *string `json:"lastPrice"`
+	LastQty            *string `json:"lastQty"`
+	OpenPrice          *string `json:"openPrice"`
+	HighPrice          *string `json:"highPrice"`
+	LowPrice           *string `json:"lowPrice"`
+	Volume             *string `json:"volume"`
+	QuoteVolume        *string `json:"quoteVolume"`
+	OpenTime           *int64  `json:"openTime"`
+	CloseTime          *int64  `json:"closeTime"`
+	FirstID            *int64  `json:"firstId"`
+	LastID             *int64  `json:"lastId"`
+	Count              *int64  `json:"count"`
+}
+
+// BookTicker is one symbol's best bid/ask, as returned by
+// GET /fapi/v1/ticker/bookTicker — the single-symbol object or one element of
+// the all-symbols array. Decimals are strings; numeric fields are pointers so
+// an absent one stays nil instead of reading as zero. LastUpdateID is the book
+// update id the quote belongs to, Time the venue's transaction time in ms.
+type BookTicker struct {
+	Symbol       string  `json:"symbol"`
+	BidPrice     *string `json:"bidPrice"`
+	BidQty       *string `json:"bidQty"`
+	AskPrice     *string `json:"askPrice"`
+	AskQty       *string `json:"askQty"`
+	Time         *int64  `json:"time"`
+	LastUpdateID *int64  `json:"lastUpdateId"`
+}
+
+// PremiumIndex is one symbol's mark/index price and funding state, as returned
+// by GET /fapi/v1/premiumIndex — the single-symbol object or one element of the
+// all-symbols array. Decimals are strings; numeric fields are pointers so an
+// absent one stays nil: a symbol with no funding schedule carries no
+// LastFundingRate, and EstimatedSettlePrice only exists near settlement, so
+// either can be missing and neither means zero.
+type PremiumIndex struct {
+	Symbol               string  `json:"symbol"`
+	MarkPrice            *string `json:"markPrice"`
+	IndexPrice           *string `json:"indexPrice"`
+	EstimatedSettlePrice *string `json:"estimatedSettlePrice"`
+	LastFundingRate      *string `json:"lastFundingRate"`
+	InterestRate         *string `json:"interestRate"`
+	NextFundingTime      *int64  `json:"nextFundingTime"`
+	Time                 *int64  `json:"time"`
+}
+
+// ─────────────────────────────────────────────────────────────
 // positionRisk
 // ─────────────────────────────────────────────────────────────
 

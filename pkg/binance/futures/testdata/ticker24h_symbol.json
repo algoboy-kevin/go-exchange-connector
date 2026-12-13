@@ -1,0 +1,18 @@
+{
+  "closeTime": 1797146773163,
+  "count": 3241260,
+  "firstId": 8508654956,
+  "highPrice": "48723.00",
+  "lastId": 8511896842,
+  "lastPrice": "48472.60",
+  "lastQty": "0.026",
+  "lowPrice": "47364.60",
+  "openPrice": "47588.00",
+  "openTime": 1797060360000,
+  "priceChange": "884.60",
+  "priceChangePercent": "1.859",
+  "quoteVolume": "7053964964.55",
+  "symbol": "BTCUSDT",
+  "volume": "147185.723",
+  "weightedAvgPrice": "47925.61"
+}

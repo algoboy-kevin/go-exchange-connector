@@ -1,0 +1,22 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "markPrice": "48474.80000000",
+    "indexPrice": "48496.63173913",
+    "estimatedSettlePrice": "48482.98134499",
+    "lastFundingRate": "0.00003332",
+    "interestRate": "0.00010000",
+    "nextFundingTime": 1797148800000,
+    "time": 1797146786000
+  },
+  {
+    "symbol": "ETHUSDT",
+    "markPrice": "1489.54950388",
+    "indexPrice": "1490.36395349",
+    "estimatedSettlePrice": "1489.58801034",
+    "lastFundingRate": "0.00001263",
+    "interestRate": "0.00010000",
+    "nextFundingTime": 1797148800000,
+    "time": 1797146786000
+  }
+]
