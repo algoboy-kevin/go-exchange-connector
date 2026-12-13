@@ -1,0 +1,20 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "bidPrice": "48474.8",
+    "bidQty": "0.614",
+    "askPrice": "48474.9",
+    "askQty": "0.971",
+    "time": 1797146786000,
+    "lastUpdateId": 707501727095
+  },
+  {
+    "symbol": "ETHUSDT",
+    "bidPrice": "1489.58",
+    "bidQty": "77.934",
+    "askPrice": "1489.59",
+    "askQty": "19.439",
+    "time": 1797146785900,
+    "lastUpdateId": 707501724772
+  }
+]
