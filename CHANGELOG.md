@@ -6,6 +6,45 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.14.0] — 2026-12-16
+
+Aster perps move to the venue's v3 API-wallet authentication. **Additive** for every existing
+consumer: with no signer configured the Binance futures client is byte-identical, and
+`pkg/contract/asfutures` keeps the same surface.
+
+### Added
+- `pkg/binance/futures`: `Config.Signer` (an `AsterSignerLike`), `Config.APIPrefix`
+  (default `/fapi/v1`), `Config.HTTPTimeout` and `Config.SignListenKey`. A nil signer keeps the
+  HMAC path — `recvWindow` → `timestamp` → `signature`, `X-MBX-APIKEY` — unchanged.
+- `pkg/aster/futures`: `NewWalletSigner(address, privateKey)` implementing Aster's EIP-712
+  request signature (domain `AsterSignTransaction` / version `1` / chainId `1666` /
+  `verifyingContract` `0x0`, primary type `Message{msg:string}`, `msg` = the urlencoded parameter
+  set including a microsecond `nonce` and the API-wallet `signer`), with a lock-free strictly
+  increasing nonce.
+- `cmd/test_aster_orders`: `SyncTime` warm-up, a 30 s HTTP timeout, a v3 credential preflight and
+  the v3 route list in its dry run.
+
+### Changed
+- Aster perps authenticate as a Pro **API wallet** (`ASTER_API_KEY` = signer address,
+  `ASTER_API_SECRET` = its private key) and use the `/fapi/v3` route family. The venue answered
+  `404` on every `/fapi/v1` order route and refused `/fapi/v3` without a nonce, so the previous
+  HMAC path could not place an order at all. The user-data stream's listenKey lifecycle is signed
+  on the same key.
+- `-4227` (request not processed inside its nonce window) and `-1000` naming a nonce are
+  classified as definite non-execution: `IsUncertain` is false for both, so a caller re-quotes
+  fresh state instead of reconciling an order that never existed.
+
+### Verified
+- R11 L2 mainnet pass (2026-12-16, `cmd/test_aster_orders -live -confirm-mainnet`): post-only
+  place → `openOrders` → user-stream `NEW` (82.5 ms after the ack) → cancel → `CANCELED` event →
+  gone, plus a batch of two cancelled by `clientOrderId`; final openOrders 0 and the position
+  flat. Place send→ack 224.1 ms, cancel send→ack 165.1 ms from this host. Evidence record:
+  `docs/supporting/DOC2-exchange-audit.md`.
+
+### Not covered
+- No fill path was exercised (every order was post-only and cancelled) and `countdownCancelAll`
+  with `countdownTime` 0 is still unit-only on Aster. Aster spot is not implemented.
+
 ## [0.13.0] — 2026-12-13
 
 Bulk public market data on Binance USDⓈ-M futures. **Additive**: no exported symbol is removed or

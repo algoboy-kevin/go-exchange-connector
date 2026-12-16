@@ -38,7 +38,7 @@ func TestAdapterOverAsterClient(t *testing.T) {
 	if _, err := a.Positions(context.Background(), ""); err != nil {
 		t.Fatalf("Positions: %v", err)
 	}
-	if len(paths) != 1 || paths[0] != "/fapi/v2/positionRisk" {
-		t.Errorf("paths = %v, want [/fapi/v2/positionRisk]", paths)
+	if len(paths) != 1 || paths[0] != "/fapi/v3/positionRisk" {
+		t.Errorf("paths = %v, want [/fapi/v3/positionRisk]", paths)
 	}
 }

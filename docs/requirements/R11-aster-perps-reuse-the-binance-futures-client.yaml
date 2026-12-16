@@ -1,28 +1,28 @@
 id: R11
-title: "Aster perps reuse the Binance futures client with venue-specific routing"
-statement: "Aster perps are configuration over the Binance futures client: Aster hosts, the v2 position-risk route, and the key-in-path user stream, with the same order surface and batch caps; placement is unit-proven only."
-rationale: "Forking the client for a venue that serves the legacy Binance layout would double the maintenance and drift."
+title: "Aster perps authenticate as an API wallet against the v3 routes over the shared Binance futures client"
+statement: "Aster perps authenticate as an API wallet: every signed request carries the signer address, a microsecond nonce and an EIP-712 signature and targets the /fapi/v3 routes, while the shared Binance futures client keeps its HMAC path unchanged when no signer is configured."
+rationale: "Aster retired the HMAC order routes: /fapi/v1/order answers 404 and /fapi/v3 refuses any signed request without a nonce, so configuring the Binance client for Aster is only honest behind an opt-in signer seam."
 priority: should
-phase: "0.12.0"
-state: approved
+phase: "0.14.0"
+state: done
 features: [F2]
 needs: []
 blocked: false
 criteria:
   - id: R11.1
-    text: "positions use Aster's v2 route"
+    text: "positions use Aster's v3 position-risk route"
     state: passed
-    evidence: '"if path != "/fapi/v2/positionRisk" {" -- pkg/aster/futures/futures_test.go:79'
+    evidence: '"if path != "/fapi/v3/positionRisk" {" -- pkg/aster/futures/futures_test.go:79'
     evidence_level: unit
   - id: R11.2
-    text: "a new order is signed and posted to the futures order route"
+    text: "a new order is EIP-712 signed and posted to /fapi/v3/order"
     state: passed
-    evidence: '"if gotMethod != http.MethodPost || gotPath != "/fapi/v1/order" {" -- pkg/aster/futures/futures_test.go:100'
+    evidence: '"if gotMethod != http.MethodPost || gotPath != "/fapi/v3/order" {" -- pkg/aster/futures/futures_test.go:100'
     evidence_level: unit
   - id: R11.3
-    text: "the user stream dials the listen key in the path"
+    text: "the user-data stream creates its listen key through a signed /fapi/v3/listenKey and dials the key in the path"
     state: passed
-    evidence: '"if wsURI != "/ws/LK123" {" -- pkg/aster/futures/futures_test.go:206'
+    evidence: '"t.Errorf("%s path = %s, want /fapi/v3/listenKey", verb.method, seen.path)" -- pkg/binance/futures/signer_seam_test.go:378'
     evidence_level: unit
   - id: R11.4
     text: "the contract adapter advertises caps 5 and 10"
@@ -31,22 +31,56 @@ criteria:
     evidence_level: unit
   - id: R11.5
     text: "an authenticated Aster order is accepted by the venue"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"- L2 PASS: single GTX place / read-back / cancel and a batch of two on mainnet, WS NEW and CANCELED matched by oid, final openOrders 0." -- docs/supporting/DOC2-exchange-audit.md:201'
+    evidence_level: production
+  - id: R11.6
+    text: "the shared Binance futures client keeps its HMAC request path when no signer is configured"
+    state: passed
+    evidence: '"if !strings.Contains(seen.query, "recvWindow=5000&timestamp=") {" -- pkg/binance/futures/signer_seam_test.go:245'
+    evidence_level: unit
 body: |
   ## Statement
 
-  `pkg/aster/futures` sets the Aster base URL, `PositionRiskPath` and
-  `UserStreamConfig.KeyInPath` on the shared Binance futures implementation.
-  `pkg/contract/asfutures` adapts it to the shared contract.
+  `pkg/aster/futures` configures the shared Binance futures implementation for
+  Aster behind an opt-in signer seam: `pkg/binance/futures.Config.Signer` (nil
+  keeps the HMAC path byte-identical), `APIPrefix` (default `/fapi/v1`; Aster
+  sets `/fapi/v3`), `HTTPTimeout` and `SignListenKey`. The API-wallet signer
+  lives in `pkg/aster/futures` and is injected by `New()`; `Client` stays a type
+  alias and `pkg/contract/asfutures` keeps the same surface.
+
+  ## Credential shape
+
+  An Aster Pro API wallet is a pair: the signer address (`0x` + 40 hex) and that
+  wallet's secp256k1 private key (`0x` + 64 hex). The address is sent as the
+  `signer` parameter; the key never leaves the process. A dashboard API key
+  (`X-MBX-APIKEY` + HMAC) is a different product and cannot place an order on
+  Aster today: the v1 order routes answer 404 HTML on `fapi.asterdex.com`,
+  `/fapi/v2/positionRisk` and `/fapi/v2/balance` still answer `-2014`, and
+  `/fapi/v3/order` refuses a request that carries no nonce.
+
+  ## Signing
+
+  Each signed request carries `nonce` (microseconds, valid ±60 s of server time,
+  the venue retains the last 100 per agent address), `signer`, and `signature`
+  computed over the same urlencoded parameter string that is sent. The signature
+  is EIP-712 over domain `AsterSignTransaction`, version `1`, chainId `1666`,
+  `verifyingContract` `0x0000000000000000000000000000000000000000`, primary
+  type `Message{msg:string}` where `msg` is that parameter string. A `-4227`
+  (the request was not processed within its `nonceWindow`) is a definite
+  non-execution, not an uncertain result.
 
   ## Rationale
 
-  DOC2 records L0 (httptest) coverage only: `cmd/test_aster_orders` exists but
-  never ran with `-live`. A Binance-side change can change Aster behaviour, so
-  both packages' tests must pass together.
+  Issue #20 holds the live evidence: the shipped HMAC client answers
+  `-2015 … request ip: …` with wallet credentials, and every v1 order route is
+  gone. Only the v3 family with an API-wallet signature answers 200.
 
   ## Acceptance
 
-  Unit tests over the Aster host and routes. Live order acceptance has no
-  proving run and stays `not_run`.
+  R11.1, R11.2, R11.3 and R11.6 are unit-provable and are restored by the
+  implementation cards with `path:line` evidence. R11.5 is the live acceptance
+  run: `cmd/test_aster_orders -live -confirm-mainnet` places a post-only order
+  far from the book, reads it back, cancels it, and repeats with a batch of two.
+  Until that run happens R11.5 stays `not_run` and no release note may claim a
+  verified Aster order.
