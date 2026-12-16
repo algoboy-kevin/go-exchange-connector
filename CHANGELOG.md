@@ -6,6 +6,64 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.15.1] — 2026-12-16
+
+The account read moves to the venue's own account totals and the leverage-bracket payload decodes on
+both venues. **Additive on the API surface, one behaviour change on `contract.AccountReader`** (see
+*Changed*): one `Client` read and its two payload types on `pkg/binance/futures`, one `Config`
+override, one absolute route on the Aster profile. No exported symbol is removed and no signature
+changes.
+
+### Added
+- `pkg/binance/futures`: `Client.Account` (`GET /fapi/v3/account` — signed, parameterless) returning
+  `Account` (`totalWalletBalance`, `totalMarginBalance`, `availableBalance`, `assets[]`, `updateTime`)
+  and `AccountAsset` (`asset`, `walletBalance`, `availableBalance`, `marginBalance`,
+  `unrealizedProfit`, `marginAvailable`). Amounts stay the venue's decimal strings; `updateTime` is
+  milliseconds.
+- `Config.AccountPath` (default `/fapi/v3/account`) — an absolute route that `APIPrefix` does not
+  rewrite, the same seam `PositionRiskPath` and `BalancePath` use.
+- `pkg/aster/futures`: `AccountPath = "/fapi/v3/accountWithJoinMargin"`, wired into `New`, and the
+  `Account` / `AccountAsset` re-exports.
+
+### Fixed
+- `BracketTier` decodes Aster's `/fapi/v3/leverageBrackets` answer. Aster sends every number as a JSON
+  string (`{"bracket":"1","initialLeverage":"5","notionalCap":"500000",…}`), so `LeverageBrackets` on
+  the Aster profile failed every time with `json: cannot unmarshal string into Go struct field
+  BracketTier.brackets.bracket of type int`. `BracketTier` now carries its own `UnmarshalJSON` that
+  accepts JSON numbers (Binance) and numeric strings (Aster), keeps the typed `int`/`float64` fields so
+  no caller changes, and fails on a value that is neither. An absent or `null` field still reads as
+  zero, as before.
+- `Account` accepts `updateTime` in either wire form for the same reason: the v3 account routes
+  string-encode numerics on Aster.
+
+### Changed
+- `contract.AccountReader` on `pkg/contract/bnfutures` and `pkg/contract/asfutures` now maps
+  `Equity = totalMarginBalance` and `Available = availableBalance` from the account read, instead of
+  the USDT row of the balance read. **Migration line for consumers:** `Equity` was the USDT wallet
+  balance and is now the venue's own account total — wallet balance after unrealised PnL on Binance
+  USDⓈ-M, and on Aster the join-margin total that folds every collateral asset, so a wallet holding
+  its collateral in USD1 no longer reads `Equity = 0` while `availableBalance` is non-zero. A read
+  that carries no `totalMarginBalance` is an error rather than a zero-value `contract.Account`.
+- `pkg/aster/futures.New` points the account read at `/fapi/v3/accountWithJoinMargin`. The
+  non-join-margin `/fapi/v3/account` reports the USDT wallet alone.
+
+### Measured
+- Live signed reads on one Aster account at connector `0.15.0` (recorded on the probe card): the USDT
+  balance row `0.00000000`, the USD1 row `101.00000000`, `/fapi/v3/account` `totalMarginBalance=0`,
+  and `/fapi/v3/accountWithJoinMargin` `totalWalletBalance=99.84307328`
+  `totalMarginBalance=99.84307328` `availableBalance=99.96354234`.
+
+### Known limits at cut
+- The two Aster account fixtures (`testdata/aster_leverage_brackets.json`,
+  `testdata/aster_account_join_margin.json`) are transcribed from that recorded read, not byte
+  captures: they carry the values the read reported and omit the fields it did not, as
+  `testdata/SOURCES.md` states.
+- Unit-proven only: the tests drive an `httptest` server and recover the Aster API wallet from the
+  signed wire string. No live venue read was made for this release.
+- The Aster recorded read has `totalWalletBalance == totalMarginBalance`, so on the Aster fixture the
+  `Equity = totalMarginBalance` mapping cannot be told apart from `Equity = totalWalletBalance`; the
+  Binance fixture, whose two totals differ, is what discriminates it.
+
 ## [0.15.0] — 2026-12-16
 
 Signed account reads on both futures profiles. **Additive**: two methods and three payload types on

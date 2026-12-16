@@ -11,14 +11,14 @@ import (
 	"github.com/algoboy-kevin/go-exchange-connector/pkg/contract"
 )
 
-// A consumer holding contract.AccountReader reads the Aster account through the
-// same call it uses on Hyperliquid and Binance, and the adapter asks Aster's v3
-// balance route for it.
-func TestAccountOverAsterClientReadsTheV3Balance(t *testing.T) {
+// The adapter asks Aster's join-margin account route: the non-join-margin
+// /fapi/v3/account reports the USDT wallet only, which is 0 on an account
+// holding its collateral in USD1.
+func TestAccountOverAsterClientReadsTheJoinMarginAccount(t *testing.T) {
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
-		_, _ = w.Write([]byte(`[{"asset":"USDT","balance":"122607.35137903","availableBalance":"23.72469206","updateTime":1617939110373}]`))
+		_, _ = w.Write([]byte(`{"totalWalletBalance":"99.84307328","totalMarginBalance":"99.84307328","availableBalance":"99.96354234","assets":[{"asset":"USDT","walletBalance":"0.00000000","availableBalance":"99.962"},{"asset":"USD1","walletBalance":"101.00000000","availableBalance":"99.000"}],"updateTime":1617939110373}`))
 	}))
 	defer srv.Close()
 	c, err := futures.New(futures.Config{BaseURL: srv.URL, APIKey: "k", APISecret: "s"})
@@ -31,13 +31,13 @@ func TestAccountOverAsterClientReadsTheV3Balance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Account: %v", err)
 	}
-	if len(paths) != 1 || paths[0] != "/fapi/v3/balance" {
-		t.Errorf("paths = %v, want [/fapi/v3/balance]", paths)
+	if len(paths) != 1 || paths[0] != "/fapi/v3/accountWithJoinMargin" {
+		t.Errorf("paths = %v, want [/fapi/v3/accountWithJoinMargin]", paths)
 	}
 	want := contract.Account{
 		Currency:  "USDT",
-		Equity:    "122607.35137903",
-		Available: "23.72469206",
+		Equity:    "99.84307328",
+		Available: "99.96354234",
 		At:        time.UnixMilli(1617939110373).UTC(),
 	}
 	if acc != want {

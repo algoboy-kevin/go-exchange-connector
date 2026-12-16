@@ -55,6 +55,7 @@ const (
 
 	defaultAPIPrefix            = "/fapi/v1"
 	defaultPositionRiskPath     = "/fapi/v3/positionRisk"
+	defaultAccountPath          = "/fapi/v3/account"
 	defaultBalancePath          = "/fapi/v2/balance"
 	defaultLeverageBracketsPath = "/fapi/v1/leverageBracket"
 	defaultRecvWindow           = 5 * time.Second
@@ -75,8 +76,9 @@ type AsterSignerLike interface {
 
 // Config configures a Client. Network picks a default host; BaseURL overrides
 // it (tests point it at an httptest server). RecvWindow defaults to 5s, HTTP to
-// a 10s timeout, APIPrefix to /fapi/v1 and PositionRiskPath to
-// /fapi/v3/positionRisk. A nil Signer keeps the HMAC path.
+// a 10s timeout, APIPrefix to /fapi/v1, PositionRiskPath to
+// /fapi/v3/positionRisk and AccountPath to /fapi/v3/account. A nil Signer keeps
+// the HMAC path.
 type Config struct {
 	Network    Network
 	BaseURL    string
@@ -88,6 +90,11 @@ type Config struct {
 	// route and APIPrefix does not rewrite it. Default /fapi/v3/positionRisk
 	// (Binance); Aster serves /fapi/v3/positionRisk too.
 	PositionRiskPath string
+	// AccountPath overrides the account route. It is an absolute route and
+	// APIPrefix does not rewrite it. Default /fapi/v3/account (Binance);
+	// Aster folds every collateral asset into
+	// /fapi/v3/accountWithJoinMargin.
+	AccountPath string
 	// BalancePath overrides the balance route. It is an absolute route and
 	// APIPrefix does not rewrite it. Default /fapi/v2/balance (Binance);
 	// Aster serves the same read at /fapi/v3/balance.
@@ -125,6 +132,7 @@ type Client struct {
 	signer               AsterSignerLike
 	signListenKey        bool
 	positionRiskPath     string
+	accountPath          string
 	balancePath          string
 	leverageBracketsPath string
 
@@ -172,6 +180,7 @@ func New(cfg Config) (*Client, error) {
 		signer:               cfg.Signer,
 		signListenKey:        cfg.SignListenKey,
 		positionRiskPath:     cmp.Or(cfg.PositionRiskPath, defaultPositionRiskPath),
+		accountPath:          cmp.Or(cfg.AccountPath, defaultAccountPath),
 		balancePath:          cmp.Or(cfg.BalancePath, defaultBalancePath),
 		leverageBracketsPath: cmp.Or(cfg.LeverageBracketsPath, defaultLeverageBracketsPath),
 	}, nil

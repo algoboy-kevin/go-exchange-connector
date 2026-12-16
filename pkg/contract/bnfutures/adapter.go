@@ -381,30 +381,28 @@ func (a *Adapter) Positions(ctx context.Context, symbol string) ([]contract.Posi
 	return out, nil
 }
 
-// Account reads the USDT wallet row and reports it as the shared shape: Equity
-// is the wallet balance and Available the free balance. At is the row's own
-// UpdateTime, or the zero time when the venue sends none.
+// Account reports the venue's own totals as the shared shape: Equity is
+// totalMarginBalance, Available the free balance, At the read's UpdateTime
+// (zero when the venue sends none). Aster shares margin across USDT and USD1,
+// so neither number can come from one asset row.
 func (a *Adapter) Account(ctx context.Context) (contract.Account, error) {
-	rows, err := a.c.Balance(ctx)
+	sum, err := a.c.Account(ctx)
 	if err != nil {
 		return contract.Account{}, err
 	}
-	for _, row := range rows {
-		if row.Asset != accountAsset {
-			continue
-		}
-		at := time.Time{}
-		if row.UpdateTime > 0 {
-			at = time.UnixMilli(row.UpdateTime).UTC()
-		}
-		return contract.Account{
-			Currency:  accountAsset,
-			Equity:    row.Balance,
-			Available: row.AvailableBalance,
-			At:        at,
-		}, nil
+	if sum.TotalMarginBalance == "" {
+		return contract.Account{}, fmt.Errorf("binance futures: account read carries no totalMarginBalance")
 	}
-	return contract.Account{}, fmt.Errorf("binance futures: balance has no %s row", accountAsset)
+	at := time.Time{}
+	if sum.UpdateTime > 0 {
+		at = time.UnixMilli(sum.UpdateTime).UTC()
+	}
+	return contract.Account{
+		Currency:  accountAsset,
+		Equity:    sum.TotalMarginBalance,
+		Available: sum.AvailableBalance,
+		At:        at,
+	}, nil
 }
 
 // SetLeverage sets leverage, then margin mode if mode is set. Binance names

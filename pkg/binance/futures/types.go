@@ -1,5 +1,12 @@
 package futures
 
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
 // OrderReq describes a single order to place. Decimals (Quantity, Price) are
 // strings. Side is "BUY"/"SELL"; Type is e.g. "LIMIT"; TimeInForce is
 // "GTC"/"IOC"/"GTX" (post-only). NewOrderRespType defaults to "ACK" when empty
@@ -177,6 +184,49 @@ type Balance struct {
 	UpdateTime         int64  `json:"updateTime"`
 }
 
+// Account is the account summary of GET /fapi/v3/account (Binance) and
+// GET /fapi/v3/accountWithJoinMargin (Aster). Every amount is the decimal
+// string the venue sends; TotalMarginBalance is the wallet total after
+// unrealised PnL, which on Aster's join-margin read folds every collateral
+// asset.
+type Account struct {
+	TotalWalletBalance string         `json:"totalWalletBalance"`
+	TotalMarginBalance string         `json:"totalMarginBalance"`
+	AvailableBalance   string         `json:"availableBalance"`
+	Assets             []AccountAsset `json:"assets"`
+	UpdateTime         int64          `json:"updateTime"`
+}
+
+// AccountAsset is one collateral asset row of Account. MarginAvailable says
+// whether the asset can back a position.
+type AccountAsset struct {
+	Asset            string `json:"asset"`
+	WalletBalance    string `json:"walletBalance"`
+	AvailableBalance string `json:"availableBalance"`
+	MarginBalance    string `json:"marginBalance"`
+	UnrealizedProfit string `json:"unrealizedProfit"`
+	MarginAvailable  bool   `json:"marginAvailable"`
+}
+
+// UnmarshalJSON takes updateTime in either wire form, like BracketTier.
+func (a *Account) UnmarshalJSON(body []byte) error {
+	type accountAlias Account
+	var wire struct {
+		*accountAlias
+		UpdateTime json.RawMessage `json:"updateTime"`
+	}
+	wire.accountAlias = (*accountAlias)(a)
+	if err := json.Unmarshal(body, &wire); err != nil {
+		return err
+	}
+	ms, err := numberField{name: "updateTime", raw: wire.UpdateTime}.int64()
+	if err != nil {
+		return err
+	}
+	a.UpdateTime = ms
+	return nil
+}
+
 // Bracket is one symbol's notional-and-leverage ladder, as returned by
 // GET /fapi/v1/leverageBracket (Binance) and GET /fapi/v3/leverageBrackets
 // (Aster). Binance answers one object per symbol in an array.
@@ -187,8 +237,9 @@ type Bracket struct {
 
 // BracketTier is one step of a symbol's ladder. InitialLeverage is the cap
 // inside [NotionalFloor, NotionalCap), MaintMarginRatio a fraction (0.0065 is
-// 0.65%) and Cum the venue's running maintenance-margin sum. The venue sends
-// these as JSON numbers, so they stay float64.
+// 0.65%) and Cum the venue's running maintenance-margin sum. UnmarshalJSON
+// keeps these typed because the venues differ only in encoding: Binance sends
+// JSON numbers, Aster numeric strings.
 type BracketTier struct {
 	Bracket          int     `json:"bracket"`
 	InitialLeverage  float64 `json:"initialLeverage"`
@@ -196,4 +247,108 @@ type BracketTier struct {
 	NotionalFloor    float64 `json:"notionalFloor"`
 	MaintMarginRatio float64 `json:"maintMarginRatio"`
 	Cum              float64 `json:"cum"`
+}
+
+// UnmarshalJSON decodes a tier from JSON numbers or numeric strings and fails
+// on a value that is neither.
+func (t *BracketTier) UnmarshalJSON(body []byte) error {
+	var wire struct {
+		Bracket          json.RawMessage `json:"bracket"`
+		InitialLeverage  json.RawMessage `json:"initialLeverage"`
+		NotionalCap      json.RawMessage `json:"notionalCap"`
+		NotionalFloor    json.RawMessage `json:"notionalFloor"`
+		MaintMarginRatio json.RawMessage `json:"maintMarginRatio"`
+		Cum              json.RawMessage `json:"cum"`
+	}
+	if err := json.Unmarshal(body, &wire); err != nil {
+		return err
+	}
+	bracket, err := (numberField{name: "bracket", raw: wire.Bracket}).int()
+	if err != nil {
+		return err
+	}
+	t.Bracket = bracket
+	for _, f := range []struct {
+		name string
+		raw  json.RawMessage
+		dest *float64
+	}{
+		{name: "initialLeverage", raw: wire.InitialLeverage, dest: &t.InitialLeverage},
+		{name: "notionalCap", raw: wire.NotionalCap, dest: &t.NotionalCap},
+		{name: "notionalFloor", raw: wire.NotionalFloor, dest: &t.NotionalFloor},
+		{name: "maintMarginRatio", raw: wire.MaintMarginRatio, dest: &t.MaintMarginRatio},
+		{name: "cum", raw: wire.Cum, dest: &t.Cum},
+	} {
+		v, err := (numberField{name: f.name, raw: f.raw}).float()
+		if err != nil {
+			return err
+		}
+		*f.dest = v
+	}
+	return nil
+}
+
+// numberField is one JSON value that may arrive as a number or as a numeric
+// string. An absent or null value reads as zero, as it did before the two wire
+// forms were accepted.
+type numberField struct {
+	name string
+	raw  json.RawMessage
+}
+
+func (f numberField) int() (int, error) {
+	v, err := f.int64()
+	if err != nil {
+		return 0, err
+	}
+	if int64(int(v)) != v {
+		return 0, f.notANumber(strconv.FormatInt(v, 10))
+	}
+	return int(v), nil
+}
+
+func (f numberField) int64() (int64, error) {
+	literal, err := f.literal()
+	if err != nil {
+		return 0, err
+	}
+	v, perr := strconv.ParseInt(literal, 10, 64)
+	if perr != nil {
+		return 0, f.notANumber(literal)
+	}
+	return v, nil
+}
+
+func (f numberField) float() (float64, error) {
+	literal, err := f.literal()
+	if err != nil {
+		return 0, err
+	}
+	v, perr := strconv.ParseFloat(literal, 64)
+	if perr != nil {
+		return 0, f.notANumber(literal)
+	}
+	return v, nil
+}
+
+func (f numberField) literal() (string, error) {
+	text := strings.TrimSpace(string(f.raw))
+	if text == "" || text == "null" {
+		return "0", nil
+	}
+	if text[0] != '"' {
+		return text, nil
+	}
+	var quoted string
+	if err := json.Unmarshal(f.raw, &quoted); err != nil {
+		return "", f.notANumber(text)
+	}
+	if quoted = strings.TrimSpace(quoted); quoted == "" {
+		return "", f.notANumber(text)
+	}
+	return quoted, nil
+}
+
+func (f numberField) notANumber(literal string) error {
+	return fmt.Errorf("futures account payload: %s = %q is not a number", f.name, literal)
 }

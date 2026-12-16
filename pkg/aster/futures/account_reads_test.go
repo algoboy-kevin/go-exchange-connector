@@ -13,7 +13,9 @@ import (
 const (
 	asterBalancePayload = `[{"accountAlias":"SgsR","asset":"USDT","balance":"122607.35137903","crossWalletBalance":"23.72469206","crossUnPnl":"0.00000000","availableBalance":"23.72469206","maxWithdrawAmount":"23.72469206","marginAvailable":true,"updateTime":1617939110373}]`
 
-	asterBracketsPayload = `[{"symbol":"ETHUSDT","brackets":[{"bracket":1,"initialLeverage":75,"notionalCap":10000,"notionalFloor":0,"maintMarginRatio":0.0065,"cum":0}]}]`
+	asterBracketsPayload = `[{"symbol":"ETHUSDT","brackets":[{"bracket":"1","initialLeverage":"75","notionalCap":"10000","notionalFloor":"0","maintMarginRatio":"0.0065","cum":"0"}]}]`
+
+	asterJoinMarginAccountPayload = `{"totalWalletBalance":"99.84307328","totalMarginBalance":"99.84307328","availableBalance":"99.96354234","assets":[{"asset":"USDT","walletBalance":"0.00000000","availableBalance":"99.962"},{"asset":"USD1","walletBalance":"101.00000000","availableBalance":"99.000"}],"updateTime":1617939110373}`
 )
 
 type accountReadHit struct {
@@ -119,6 +121,42 @@ func TestAccountReadsUseTheV3RoutesAndTheAPISignature(t *testing.T) {
 	want := BracketTier{Bracket: 1, InitialLeverage: 75, NotionalCap: 10000, NotionalFloor: 0, MaintMarginRatio: 0.0065, Cum: 0}
 	if len(brackets) != 1 || brackets[0].Symbol != "ETHUSDT" || len(brackets[0].Brackets) != 1 || brackets[0].Brackets[0] != want {
 		t.Errorf("brackets = %+v, want one ETHUSDT tier %+v", brackets, want)
+	}
+}
+
+func TestJoinMarginAccountReadUsesTheV3RouteAndTheAPISignature(t *testing.T) {
+	c, hits := accountReadRecorder(t, map[string]string{
+		"/fapi/v3/accountWithJoinMargin": asterJoinMarginAccountPayload,
+	})
+
+	acc, err := c.Account(context.Background())
+	if err != nil {
+		t.Fatalf("Account: %v", err)
+	}
+	recorded := hits()
+	if len(recorded) != 1 {
+		t.Fatalf("hits = %d, want 1", len(recorded))
+	}
+	if recorded[0].path != "/fapi/v3/accountWithJoinMargin" {
+		t.Errorf("account path = %s, want the join-margin route /fapi/v3/accountWithJoinMargin", recorded[0].path)
+	}
+	if recorded[0].path != AccountPath {
+		t.Errorf("account path = %s, want the exported constant %s", recorded[0].path, AccountPath)
+	}
+	assertWalletSignedRead(t, recorded[0])
+
+	if acc.TotalWalletBalance != "99.84307328" || acc.TotalMarginBalance != "99.84307328" {
+		t.Errorf("totals = %q / %q, want 99.84307328 on both: only the join-margin read folds USDT and USD1",
+			acc.TotalWalletBalance, acc.TotalMarginBalance)
+	}
+	if acc.AvailableBalance != "99.96354234" {
+		t.Errorf("availableBalance = %q, want 99.96354234", acc.AvailableBalance)
+	}
+	if acc.UpdateTime != 1617939110373 {
+		t.Errorf("updateTime = %d, want 1617939110373", acc.UpdateTime)
+	}
+	if len(acc.Assets) != 2 || acc.Assets[1].Asset != "USD1" || acc.Assets[1].WalletBalance != "101.00000000" {
+		t.Errorf("assets = %+v, want the USDT and USD1 rows of the read", acc.Assets)
 	}
 }
 

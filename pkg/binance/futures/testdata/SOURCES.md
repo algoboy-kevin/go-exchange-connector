@@ -29,6 +29,19 @@ The two venues answered the same three paths with the same JSON key set (checked
 across every entry of both captures, not just the kept ones), which is what
 `TestBulkMarketAsterShape` pins: Aster needs no separate decode path.
 
+## Transcribed from a recorded read (not a byte capture)
+
+The two `aster_*` account fixtures come from the live signed reads the GMD-BN53 plumbing probe
+(card `t_eb764b91`, run 2 at `2026-12-16T05:59Z`) made against `https://fapi.asterdex.com` with an
+API-wallet signature. The wire bytes were not kept, so these files carry the values that read
+reported, verbatim, and nothing else: fields the card did not record are absent rather than
+invented.
+
+| file | endpoint | what is transcribed |
+| --- | --- | --- |
+| `aster_leverage_brackets.json` | `GET /fapi/v3/leverageBrackets` | the `SUSHIUSDT` tier the card quotes, every number as a JSON string (the wire form that broke `BracketTier`) |
+| `aster_account_join_margin.json` | `GET /fapi/v3/accountWithJoinMargin` | the three totals the card quotes, plus the `USDT` and `USD1` rows as `GET /fapi/v3/balance` reported them in the same run |
+
 ## Synthetic
 
 | file | why it is not a recording |

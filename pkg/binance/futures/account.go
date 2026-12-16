@@ -35,6 +35,20 @@ func (c *Client) Balance(ctx context.Context) ([]Balance, error) {
 	return out, nil
 }
 
+// Account reads the account summary (GET the account route, signed,
+// parameterless; default /fapi/v3/account).
+func (c *Client) Account(ctx context.Context) (Account, error) {
+	body, err := c.do(ctx, http.MethodGet, c.accountPath, nil, true)
+	if err != nil {
+		return Account{}, err
+	}
+	var out Account
+	if err := json.Unmarshal(body, &out); err != nil {
+		return Account{}, &transportError{err: err}
+	}
+	return out, nil
+}
+
 // LeverageBrackets reads the notional-and-leverage ladder of every symbol (GET
 // the leverage-bracket route, signed, parameterless; default
 // /fapi/v1/leverageBracket). A symbol parameter would switch the venue to its
