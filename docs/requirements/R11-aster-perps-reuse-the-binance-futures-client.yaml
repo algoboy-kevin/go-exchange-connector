@@ -11,16 +11,19 @@ blocked: false
 criteria:
   - id: R11.1
     text: "positions use Aster's v3 position-risk route"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if path != "/fapi/v3/positionRisk" {" -- pkg/aster/futures/futures_test.go:79'
+    evidence_level: unit
   - id: R11.2
     text: "a new order is EIP-712 signed and posted to /fapi/v3/order"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if gotMethod != http.MethodPost || gotPath != "/fapi/v3/order" {" -- pkg/aster/futures/futures_test.go:100'
+    evidence_level: unit
   - id: R11.3
     text: "the user-data stream creates its listen key through a signed /fapi/v3/listenKey and dials the key in the path"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Errorf("%s path = %s, want /fapi/v3/listenKey", verb.method, seen.path)" -- pkg/binance/futures/signer_seam_test.go:378'
+    evidence_level: unit
   - id: R11.4
     text: "the contract adapter advertises caps 5 and 10"
     state: passed
@@ -32,8 +35,9 @@ criteria:
     evidence_level: none
   - id: R11.6
     text: "the shared Binance futures client keeps its HMAC request path when no signer is configured"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(seen.query, "recvWindow=5000&timestamp=") {" -- pkg/binance/futures/signer_seam_test.go:245'
+    evidence_level: unit
 body: |
   ## Statement
 
