@@ -2,12 +2,16 @@ package futures
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -227,20 +231,134 @@ func TestSignedParamAppendsNonceAndSigner(t *testing.T) {
 	}
 }
 
-func TestWalletSignerSignRejectsEmptyParam(t *testing.T) {
+func TestWalletSignerSignsParameterlessRequest(t *testing.T) {
 	signer, err := NewWalletSigner(venueSignerAddress, venueSignerKey)
 	if err != nil {
 		t.Fatalf("NewWalletSigner: %v", err)
 	}
 	nonce, signature, err := signer.Sign("")
+	if err != nil {
+		t.Fatalf(`Sign(""): %v`, err)
+	}
+
+	signed := signedParam("", nonce, signer.Signer())
+	want := "nonce=" + strconv.FormatInt(nonce, 10) + "&signer=" + venueSignerAddress
+	if signed != want {
+		t.Fatalf(`signed text = %q, want %q`, signed, want)
+	}
+
+	nonceField, _, found := strings.Cut(signed, "&")
+	if !found {
+		t.Fatalf("signed text %q carries no separator", signed)
+	}
+	textNonce, err := strconv.ParseInt(strings.TrimPrefix(nonceField, "nonce="), 10, 64)
+	if err != nil {
+		t.Fatalf("nonce field %q does not parse: %v", nonceField, err)
+	}
+	if textNonce != nonce {
+		t.Fatalf("signed text carries nonce %d, Sign returned %d", textNonce, nonce)
+	}
+
+	digest, _, err := apitypes.TypedDataAndHash(asterRequestTypedData(signed))
+	if err != nil {
+		t.Fatalf("typed-data hash: %v", err)
+	}
+	if recovered := recoverSigner(t, digest, signature); recovered != venueSignerAddress {
+		t.Fatalf("parameterless signature recovers to %s, want %s", recovered, venueSignerAddress)
+	}
+}
+
+func TestSignedParamSkipsEmptyParts(t *testing.T) {
+	nonceAndSigner := "&nonce=" + strconv.FormatInt(fixedNonce, 10) + "&signer=" + venueSignerAddress
+	cases := []struct {
+		name  string
+		param string
+		want  string
+	}{
+		{
+			name:  "parameterless",
+			param: "",
+			want:  "nonce=" + strconv.FormatInt(fixedNonce, 10) + "&signer=" + venueSignerAddress,
+		},
+		{
+			name:  "single symbol",
+			param: "symbol=BTCUSDT",
+			want:  "symbol=BTCUSDT" + nonceAndSigner,
+		},
+		{
+			name:  "venue demo order",
+			param: venueDemoParam,
+			want:  venueDemoParam + nonceAndSigner,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := signedParam(tc.param, fixedNonce, venueSignerAddress); got != tc.want {
+				t.Fatalf("signed parameter string = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWalletSignerNeverRepeatsANonce(t *testing.T) {
+	signer, err := NewWalletSigner(venueSignerAddress, venueSignerKey)
+	if err != nil {
+		t.Fatalf("NewWalletSigner: %v", err)
+	}
+	firstNonce, firstSignature, err := signer.Sign("")
+	if err != nil {
+		t.Fatalf(`first Sign(""): %v`, err)
+	}
+	secondNonce, secondSignature, err := signer.Sign("")
+	if err != nil {
+		t.Fatalf(`second Sign(""): %v`, err)
+	}
+	if secondNonce == firstNonce {
+		t.Fatalf("second Sign reused nonce %d, which the venue answers with -1000 nonce used", firstNonce)
+	}
+	if secondSignature == firstSignature {
+		t.Fatalf("second Sign reused signature %s", firstSignature)
+	}
+
+	digest, _, err := apitypes.TypedDataAndHash(asterRequestTypedData(signedParam("", secondNonce, signer.Signer())))
+	if err != nil {
+		t.Fatalf("typed-data hash: %v", err)
+	}
+	if recovered := recoverSigner(t, digest, secondSignature); recovered != venueSignerAddress {
+		t.Fatalf("second signature recovers to %s over nonce=%d, want %s", recovered, secondNonce, venueSignerAddress)
+	}
+}
+
+func TestNonceUsedResponseSurfacesAsAPIError(t *testing.T) {
+	var requests atomic.Int32
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"code":-1000,"msg":"Nonce used"}`))
+	})
+
+	_, err := c.NewListenKey(context.Background())
 	if err == nil {
-		t.Fatal(`Sign("") returned no error`)
+		t.Fatal("NewListenKey returned no error for a -1000 nonce-used body")
 	}
-	if signature != "" {
-		t.Fatalf(`Sign("") returned signature %q alongside the error`, signature)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error %v is not an *APIError", err)
 	}
-	if nonce != 0 {
-		t.Fatalf(`Sign("") returned nonce %d alongside the error`, nonce)
+	if apiErr.Code != -1000 {
+		t.Fatalf("APIError.Code = %d, want -1000", apiErr.Code)
+	}
+	if apiErr.Msg != "Nonce used" {
+		t.Fatalf("APIError.Msg = %q, want %q", apiErr.Msg, "Nonce used")
+	}
+	if apiErr.HTTPStatus != http.StatusBadRequest {
+		t.Fatalf("APIError.HTTPStatus = %d, want %d", apiErr.HTTPStatus, http.StatusBadRequest)
+	}
+	if IsUncertain(err) {
+		t.Fatalf("-1000 reported as uncertain: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("venue saw %d requests, want exactly 1: a -1000 must not be retried", got)
 	}
 }
 

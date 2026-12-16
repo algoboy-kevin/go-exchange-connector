@@ -3,7 +3,6 @@ package futures
 import (
 	"crypto/ecdsa"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -21,9 +20,9 @@ type Signer interface {
 	// Signer is the API-wallet address sent as the `signer` parameter.
 	Signer() string
 	// Sign returns the signature over the urlencoded parameter string, and the
-	// microsecond nonce that must be appended to that parameter string.
-	// The signed text is param + "&nonce=<nonce>&signer=<Signer()>"; the request
-	// must carry that exact string plus "&signature=<signature>".
+	// microsecond nonce. The signed text is the non-empty parts of param,
+	// "nonce=<nonce>" and "signer=<Signer()>" joined with "&".
+	// The request must send exactly the returned text plus "&signature=<signature>".
 	Sign(param string) (nonce int64, signature string, err error)
 }
 
@@ -37,8 +36,6 @@ const (
 	addressHexLen            = 40
 	privateKeyHexLen         = 64
 )
-
-var errEmptySignParam = errors.New("aster futures: nothing to sign, the parameter string is empty")
 
 // NewWalletSigner builds a Signer from an API-wallet address (0x + 40 hex) and
 // its secp256k1 private key (0x + 64 hex).
@@ -67,9 +64,6 @@ type walletSigner struct {
 func (s *walletSigner) Signer() string { return s.address }
 
 func (s *walletSigner) Sign(param string) (int64, string, error) {
-	if param == "" {
-		return 0, "", errEmptySignParam
-	}
 	nonce := s.nonce.next()
 	signature, err := s.signParam(param, nonce)
 	if err != nil {
@@ -92,9 +86,16 @@ func (s *walletSigner) signParam(param string, nonce int64) (string, error) {
 }
 
 // signedParam is the exact text the venue re-derives from the request: the
-// urlencoded parameter set with nonce and signer appended (api-docs L388-398).
+// urlencoded parameter set with nonce and signer appended, empty parts skipped
+// so a parameterless route carries no leading separator (api-docs L388-398).
 func signedParam(param string, nonce int64, signer string) string {
-	return param + "&nonce=" + strconv.FormatInt(nonce, 10) + "&signer=" + signer
+	parts := make([]string, 0, 3)
+	for _, part := range [...]string{param, "nonce=" + strconv.FormatInt(nonce, 10), "signer=" + signer} {
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, "&")
 }
 
 func asterRequestTypedData(msg string) apitypes.TypedData {
