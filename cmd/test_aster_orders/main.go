@@ -3,10 +3,23 @@
 // mainnet: anything that sends an order requires BOTH -live and
 // -confirm-mainnet.
 //
-// Without -live (default) it is read-only: public exchangeInfo and bookTicker
-// for the symbol, the planned post-only order is printed, and if both
-// ASTER_API_KEY and ASTER_API_SECRET are set, positionRisk and openOrders are
-// read too. Nothing is sent.
+// Credentials are an API-wallet pair, not an HMAC key: ASTER_API_KEY is the
+// signer ADDRESS and ASTER_API_SECRET is the signer PRIVATE KEY. Every signed
+// request carries that address, a microsecond nonce and an EIP-712 signature,
+// and targets the v3 routes (/fapi/v3/order, /fapi/v3/openOrders,
+// /fapi/v3/allOpenOrders, /fapi/v3/positionRisk). Neither value is printed;
+// the address appears only as its first six characters.
+//
+// Every run opens with one timed warm-up (GET /fapi/v1/time) before any other
+// call: a cold connection through this host's egress takes seconds, and the
+// 30 s timeout is set above that so the first real request is not the one that
+// pays for the handshake.
+//
+// Without -live (default) it is read-only: warm-up, public exchangeInfo and
+// bookTicker for the symbol, the planned post-only order is printed, and if
+// both ASTER_API_KEY and ASTER_API_SECRET are set, a credential preflight
+// (positionRisk and openOrders must both answer 200) reads the account.
+// Nothing is sent.
 //
 // With -live -confirm-mainnet it refuses unless the symbol has no open orders
 // and a flat position. It then starts the user-data stream and, per sample,
@@ -59,6 +72,15 @@ import (
 const (
 	envKey    = "ASTER_API_KEY"
 	envSecret = "ASTER_API_SECRET"
+
+	httpTimeout = 30 * time.Second
+
+	v3OrderRoute        = "/fapi/v3/order"
+	v3OpenOrdersRoute   = "/fapi/v3/openOrders"
+	v3CancelAllRoute    = "/fapi/v3/allOpenOrders"
+	v3PositionRiskRoute = "/fapi/v3/positionRisk"
+
+	codeInvalidAPIKey = -2015
 
 	planDistance     = 0.20 // planned price is 20% below mid
 	minNotionalFloor = 6.0  // USD, floor applied on top of the venue minNotional
@@ -125,6 +147,7 @@ func vlog(format string, args ...any) {
 
 type app struct {
 	c        *aster.Client
+	http     *http.Client
 	symbol   string
 	store    *evStore
 	failures int
@@ -159,6 +182,57 @@ func (a *app) noteErr(err error) {
 	case 429:
 		fmt.Println("HTTP 429: rate limited. Stopping; no retry.")
 	}
+}
+
+// credentialPreflight proves the API-wallet pair against the v3 signed routes
+// before anything else reads the account, and names the signer by its first six
+// characters. A -2015 ends the run: the venue's message names the signing
+// address and this host's egress IP, and every later signed call would be
+// rejected identically.
+func (a *app) credentialPreflight(ctx context.Context, signerAddress string) int {
+	rows, err := a.c.PositionRisk(ctx)
+	if err != nil {
+		a.noteErr(err)
+		if a.authRejected("positionRisk read", err) {
+			return 1
+		}
+		a.check("positionRisk read", false, err.Error())
+		return 1
+	}
+	flat, posDesc := symbolFlat(rows, a.symbol)
+	a.check("positionRisk read", true, fmt.Sprintf("200 GET %s %s", v3PositionRiskRoute, posDesc))
+
+	oo, err := a.c.OpenOrders(ctx, a.symbol)
+	if err != nil {
+		a.noteErr(err)
+		if a.authRejected("openOrders read", err) {
+			return 1
+		}
+		a.check("openOrders read", false, err.Error())
+		return 1
+	}
+	a.check("openOrders read", true, fmt.Sprintf("200 GET %s count on %s=%d", v3OpenOrdersRoute, a.symbol, len(oo)))
+	fmt.Printf("auth: ok (v3, signer %s)\n", shortAddress(signerAddress))
+	vlog("flat=%v", flat)
+	return 0
+}
+
+func (a *app) authRejected(name string, err error) bool {
+	var ae *aster.APIError
+	if !errors.As(err, &ae) || ae.Code != codeInvalidAPIKey {
+		return false
+	}
+	fmt.Printf("auth: FAIL -2015 (verbatim) code=%d msg=%s\n", ae.Code, ae.Msg)
+	return a.check(name, false, "signer rejected; no further calls")
+}
+
+// shortAddress is the signer address cut for display; the address is public,
+// the private key is never shown.
+func shortAddress(addr string) string {
+	if len(addr) <= 6 {
+		return addr
+	}
+	return addr[:6] + "…"
 }
 
 // ---------- WebSocket event store ----------
@@ -263,6 +337,8 @@ func (a *app) symbolInfo(ctx context.Context) (symInfo, error) {
 }
 
 // bookMid reads GET /fapi/v1/ticker/bookTicker (public) and returns the mid.
+// It shares the client's timeout: a cold public route through this host's
+// egress is slower than a modest default.
 func (a *app) bookMid(ctx context.Context) (float64, error) {
 	q := url.Values{}
 	q.Set("symbol", a.symbol)
@@ -270,8 +346,7 @@ func (a *app) bookMid(ctx context.Context) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	hc := &http.Client{Timeout: 10 * time.Second}
-	resp, err := hc.Do(req)
+	resp, err := a.http.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -413,13 +488,13 @@ func (a *app) sample(ctx context.Context, i int, px, qty, cloid string) (sampleR
 	}
 	oid := o.OrderID
 	okAck := oid != 0 && o.ClientOrderID == cloid && o.Status == "NEW"
-	if !a.check(fmt.Sprintf("sample %d place ack", i), okAck, fmt.Sprintf("oid=%d status=%s send->ack=%s", oid, o.Status, fmtMs(r.placeSend))) {
+	if !a.check(fmt.Sprintf("sample %d place ack", i), okAck, fmt.Sprintf("POST %s oid=%d status=%s send->ack=%s", v3OrderRoute, oid, o.Status, fmtMs(r.placeSend))) {
 		return r, false
 	}
 	vlog("cloid=%s", cloid)
 
 	okOpen := a.waitOpen(ctx, oid, true, restWait)
-	a.check(fmt.Sprintf("sample %d in openOrders", i), okOpen, fmt.Sprintf("oid=%d", oid))
+	a.check(fmt.Sprintf("sample %d in openOrders", i), okOpen, fmt.Sprintf("GET %s oid=%d", v3OpenOrdersRoute, oid))
 
 	if ev, ok := a.store.waitFor(ctx, oid, isOpenEv, wsWait); ok {
 		r.placeWS, r.hasPlaceWS = ev.at.Sub(ack), true
@@ -438,7 +513,7 @@ func (a *app) sample(ctx context.Context, i int, px, qty, cloid string) (sampleR
 		return r, false
 	}
 	okCancel := co != nil && co.OrderID == oid && co.Status == "CANCELED"
-	a.check(fmt.Sprintf("sample %d cancel ack", i), okCancel, fmt.Sprintf("oid=%d send->ack=%s", oid, fmtMs(r.cancelSend)))
+	a.check(fmt.Sprintf("sample %d cancel ack", i), okCancel, fmt.Sprintf("DELETE %s oid=%d send->ack=%s", v3OrderRoute, oid, fmtMs(r.cancelSend)))
 
 	okWSC := false
 	if ev, ok := a.store.waitFor(ctx, oid, isCancelEv, wsWait); ok {
@@ -529,7 +604,7 @@ func (a *app) cleanup() {
 		fmt.Printf("cleanup: CancelAll %s FAIL: %v\n", a.symbol, err)
 		return
 	}
-	fmt.Printf("cleanup: CancelAll %s sent\n", a.symbol)
+	fmt.Printf("cleanup: CancelAll %s sent (DELETE %s)\n", a.symbol, v3CancelAllRoute)
 	rows, err := a.c.OpenOrders(ctx, a.symbol)
 	if err != nil {
 		a.noteErr(err)
@@ -575,24 +650,36 @@ func run() int {
 	ctx, cancelTimeout := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancelTimeout()
 
-	c, err := aster.New(aster.Config{APIKey: apiKey, APISecret: apiSecret})
+	httpClient := &http.Client{Timeout: httpTimeout}
+	wallet := aster.Config{HTTP: httpClient}
+	if hasKeys {
+		wallet.APIWalletAddress = apiKey
+		wallet.APIWalletPrivateKey = apiSecret
+	}
+	c, err := aster.New(wallet)
 	if err != nil {
 		fmt.Printf("client FAIL: %v\n", err)
 		return 1
 	}
-	a := &app{c: c, symbol: symbol, store: newStore()}
+	a := &app{c: c, http: httpClient, symbol: symbol, store: newStore()}
 
-	if hasKeys || *flagLive {
-		if err := c.SyncTime(ctx); err != nil {
-			a.noteErr(err)
-			fmt.Printf("time sync: FAIL %v\n", err)
-			if *flagLive {
-				return 1
-			}
-		} else {
-			vlog("time offset synced")
+	warmStart := time.Now()
+	if err := c.SyncTime(ctx); err != nil {
+		a.noteErr(err)
+		a.check("warm-up GET /fapi/v1/time", false, err.Error())
+		if *flagLive {
+			return 1
 		}
+	} else {
+		fmt.Printf("warm-up: GET /fapi/v1/time %s (client timeout %s)\n", fmtMs(time.Since(warmStart)), httpTimeout)
 	}
+
+	if !a.check("connector serves v3 positionRisk", aster.PositionRiskPath == v3PositionRiskRoute,
+		fmt.Sprintf("route=%s", aster.PositionRiskPath)) {
+		return 1
+	}
+	fmt.Printf("routes: place=POST %s cancel=DELETE %s openOrders=GET %s cancelAll=DELETE %s\n",
+		v3OrderRoute, v3OrderRoute, v3OpenOrdersRoute, v3CancelAllRoute)
 
 	fmt.Println("== public checks ==")
 	si, err := a.symbolInfo(ctx)
@@ -638,23 +725,10 @@ func run() int {
 	fmt.Printf("plan: BUY LIMIT GTX (post-only) %s px=%s qty=%s notional=%.4f USD\n", symbol, px, qty, pxF*qtyF)
 
 	if hasKeys {
-		fmt.Println("== account reads ==")
-		rows, err := c.PositionRisk(ctx)
-		if err != nil {
-			a.noteErr(err)
-			a.check("positionRisk", false, err.Error())
-			return 1
+		fmt.Println("== credential preflight (v3 signed routes) ==")
+		if exit := a.credentialPreflight(ctx, apiKey); exit != 0 {
+			return exit
 		}
-		flat, posDesc := symbolFlat(rows, symbol)
-		a.check("positionRisk read", true, posDesc)
-		oo, err := c.OpenOrders(ctx, symbol)
-		if err != nil {
-			a.noteErr(err)
-			a.check("openOrders read", false, err.Error())
-			return 1
-		}
-		a.check("openOrders read", true, fmt.Sprintf("count on %s=%d", symbol, len(oo)))
-		vlog("flat=%v", flat)
 	}
 
 	if !*flagLive {
