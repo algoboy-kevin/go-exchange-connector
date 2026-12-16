@@ -10,7 +10,7 @@ import (
 )
 
 // CancelOrderByID cancels a single order by exchange order id
-// (DELETE /fapi/v1/order, signed, orderId). orderID must be positive.
+// (DELETE <prefix>/order, signed, orderId). orderID must be positive.
 func (c *Client) CancelOrderByID(ctx context.Context, symbol string, orderID int64) (*Order, error) {
 	if symbol == "" || orderID <= 0 {
 		return nil, &ConfigError{Reason: "cancel by order id needs a symbol and a positive order id"}
@@ -18,7 +18,7 @@ func (c *Client) CancelOrderByID(ctx context.Context, symbol string, orderID int
 	p := newParams()
 	p.add("symbol", symbol)
 	p.add("orderId", strconv.FormatInt(orderID, 10))
-	body, err := c.do(ctx, http.MethodDelete, "/fapi/v1/order", p, true)
+	body, err := c.do(ctx, http.MethodDelete, c.signedPath("/order"), p, true)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +30,7 @@ func (c *Client) CancelOrderByID(ctx context.Context, symbol string, orderID int
 }
 
 // CancelBatchByID cancels up to 10 orders by exchange order id
-// (DELETE /fapi/v1/batchOrders, signed, orderIdList = JSON array of integers).
+// (DELETE <prefix>/batchOrders, signed, orderIdList = JSON array of integers).
 // Decoding is per item, like CancelBatch.
 func (c *Client) CancelBatchByID(ctx context.Context, symbol string, orderIDs []int64) ([]BatchItem, error) {
 	if len(orderIDs) > maxCancelOrders {
@@ -51,14 +51,14 @@ func (c *Client) CancelBatchByID(ctx context.Context, symbol string, orderIDs []
 	p := newParams()
 	p.add("symbol", symbol)
 	p.add("orderIdList", strings.ReplaceAll(string(raw), " ", ""))
-	body, err := c.do(ctx, http.MethodDelete, "/fapi/v1/batchOrders", p, true)
+	body, err := c.do(ctx, http.MethodDelete, c.signedPath("/batchOrders"), p, true)
 	if err != nil {
 		return nil, err
 	}
 	return decodeBatchItems(body)
 }
 
-// GetOrder queries one order (GET /fapi/v1/order, signed). Send orderID > 0 or
+// GetOrder queries one order (GET <prefix>/order, signed). Send orderID > 0 or
 // a client order id; the order id wins when both are given. An unknown order
 // is an APIError with code -2013 (see IsUnknownOrder).
 func (c *Client) GetOrder(ctx context.Context, symbol string, orderID int64, clientOrderID string) (*Order, error) {
@@ -72,7 +72,7 @@ func (c *Client) GetOrder(ctx context.Context, symbol string, orderID int64, cli
 	} else {
 		p.add("origClientOrderId", clientOrderID)
 	}
-	body, err := c.do(ctx, http.MethodGet, "/fapi/v1/order", p, true)
+	body, err := c.do(ctx, http.MethodGet, c.signedPath("/order"), p, true)
 	if err != nil {
 		return nil, err
 	}

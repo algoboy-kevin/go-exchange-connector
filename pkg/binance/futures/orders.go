@@ -77,12 +77,12 @@ func toBatchOrder(r OrderReq) batchOrder {
 	}
 }
 
-// NewOrder places a single order (POST /fapi/v1/order, signed). On success the
+// NewOrder places a single order (POST <prefix>/order, signed). On success the
 // ACK/RESULT order is returned.
 func (c *Client) NewOrder(ctx context.Context, req OrderReq) (*Order, error) {
 	p := newParams()
 	orderParams(p, req)
-	body, err := c.do(ctx, http.MethodPost, "/fapi/v1/order", p, true)
+	body, err := c.do(ctx, http.MethodPost, c.signedPath("/order"), p, true)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (c *Client) NewOrder(ctx context.Context, req OrderReq) (*Order, error) {
 	return &out, nil
 }
 
-// BatchOrders places up to 5 orders (POST /fapi/v1/batchOrders). The batch is
+// BatchOrders places up to 5 orders (POST <prefix>/batchOrders). The batch is
 // sent as the batchOrders query parameter: a JSON array of order objects. The
 // 200 response is a JSON array whose elements are each either an order or an
 // error object; per-item errors are decoded into BatchItem.Err and are NOT
@@ -116,7 +116,7 @@ func (c *Client) BatchOrders(ctx context.Context, reqs []OrderReq) ([]BatchItem,
 	}
 	p := newParams()
 	p.add("batchOrders", string(raw))
-	body, err := c.do(ctx, http.MethodPost, "/fapi/v1/batchOrders", p, true)
+	body, err := c.do(ctx, http.MethodPost, c.signedPath("/batchOrders"), p, true)
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +124,12 @@ func (c *Client) BatchOrders(ctx context.Context, reqs []OrderReq) ([]BatchItem,
 }
 
 // CancelOrder cancels a single order by client order id
-// (DELETE /fapi/v1/order, signed, origClientOrderId).
+// (DELETE <prefix>/order, signed, origClientOrderId).
 func (c *Client) CancelOrder(ctx context.Context, symbol, clientOrderID string) (*Order, error) {
 	p := newParams()
 	p.add("symbol", symbol)
 	p.add("origClientOrderId", clientOrderID)
-	body, err := c.do(ctx, http.MethodDelete, "/fapi/v1/order", p, true)
+	body, err := c.do(ctx, http.MethodDelete, c.signedPath("/order"), p, true)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func (c *Client) CancelOrder(ctx context.Context, symbol, clientOrderID string) 
 }
 
 // CancelBatch cancels up to 10 orders by client order id
-// (DELETE /fapi/v1/batchOrders, signed, origClientOrderIdList = JSON array of
+// (DELETE <prefix>/batchOrders, signed, origClientOrderIdList = JSON array of
 // ids). Decoding is per-item, exactly like BatchOrders.
 func (c *Client) CancelBatch(ctx context.Context, symbol string, clientOrderIDs []string) ([]BatchItem, error) {
 	if len(clientOrderIDs) > maxCancelOrders {
@@ -157,7 +157,7 @@ func (c *Client) CancelBatch(ctx context.Context, symbol string, clientOrderIDs 
 	p := newParams()
 	p.add("symbol", symbol)
 	p.add("origClientOrderIdList", string(raw))
-	body, err := c.do(ctx, http.MethodDelete, "/fapi/v1/batchOrders", p, true)
+	body, err := c.do(ctx, http.MethodDelete, c.signedPath("/batchOrders"), p, true)
 	if err != nil {
 		return nil, err
 	}
@@ -165,25 +165,25 @@ func (c *Client) CancelBatch(ctx context.Context, symbol string, clientOrderIDs 
 }
 
 // CancelAll cancels all open orders for a symbol
-// (DELETE /fapi/v1/allOpenOrders, signed).
+// (DELETE <prefix>/allOpenOrders, signed).
 func (c *Client) CancelAll(ctx context.Context, symbol string) error {
 	p := newParams()
 	p.add("symbol", symbol)
-	_, err := c.do(ctx, http.MethodDelete, "/fapi/v1/allOpenOrders", p, true)
+	_, err := c.do(ctx, http.MethodDelete, c.signedPath("/allOpenOrders"), p, true)
 	return err
 }
 
 // CountdownCancelAll arms the countdown cancel-all timer for a symbol
-// (POST /fapi/v1/countdownCancelAll, signed). countdownMillis 0 disables it.
+// (POST <prefix>/countdownCancelAll, signed). countdownMillis 0 disables it.
 func (c *Client) CountdownCancelAll(ctx context.Context, symbol string, countdownMillis int64) error {
 	p := newParams()
 	p.add("symbol", symbol)
 	p.add("countdownTime", strconv.FormatInt(countdownMillis, 10))
-	_, err := c.do(ctx, http.MethodPost, "/fapi/v1/countdownCancelAll", p, true)
+	_, err := c.do(ctx, http.MethodPost, c.signedPath("/countdownCancelAll"), p, true)
 	return err
 }
 
-// OpenOrders lists open orders (GET /fapi/v1/openOrders, signed). An empty
+// OpenOrders lists open orders (GET <prefix>/openOrders, signed). An empty
 // symbol lists all symbols.
 func (c *Client) OpenOrders(ctx context.Context, symbol string) ([]Order, error) {
 	var p *params
@@ -191,7 +191,7 @@ func (c *Client) OpenOrders(ctx context.Context, symbol string) ([]Order, error)
 		p = newParams()
 		p.add("symbol", symbol)
 	}
-	body, err := c.do(ctx, http.MethodGet, "/fapi/v1/openOrders", p, true)
+	body, err := c.do(ctx, http.MethodGet, c.signedPath("/openOrders"), p, true)
 	if err != nil {
 		return nil, err
 	}

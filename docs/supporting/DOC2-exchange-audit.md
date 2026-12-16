@@ -44,7 +44,7 @@ body: |
   | Binance USDS-M | ✅ | ✅ native execution + adapter | REST only | L2 single + batch place/cancel and WS order events passed; mainnet execution blocked by insufficient margin (-2019). No production-soak claim |
   | Polymarket | ✅ | ✅ place/cancel (live cmd exists) | REST (CLOB) | Live test is **ungated** and places real orders. Auth must be checked against V2 |
   | Binance spot | ✅ (market WS in `pkg/binance`) | ✅ native execution + `bnspot` adapter | REST; adapter batches are sequential, not native batches | L2 Demo post-only place/cancel, account/order reads and WS events passed; mainnet placement blocked by low USDT. WS order path unbuilt |
-  | Aster perps | ✅ (public streams probed live) | ✅ place/batch/cancel/countdown (L0 only) | REST (same client as Binance futures) | `pkg/aster/futures` + `asfutures` adapter. No authenticated order run. Tool is mainnet-only; venue testnet exists but API/auth/WS and wallet warning remain unresolved. Spot unbuilt |
+  | Aster perps | ✅ (public streams probed live) | ✅ place/batch/cancel live (v3 API-wallet auth) | REST `/fapi/v3` (same client as Binance futures, opt-in signer seam) | `pkg/aster/futures` + `asfutures` adapter. **L2 mainnet PASS 2026-12-16**: single GTX place / read-back / cancel plus a batch of two, WS NEW and CANCELED matched by oid, final openOrders 0. Countdown-cancel is still L0. Spot unbuilt |
 
   ## Initial offline code inspection (historical; superseded where noted above)
 
@@ -123,6 +123,7 @@ body: |
   | HL HIP-3 / DEX-scoped execution | wt | L0 | none | unit tests only |
   | HL user stream (userFills, orderUpdates) | wt | L2 | testnet | fill test read userFills; the WS fill event itself was not checked |
   | Aster perps execution (REST place/batch/cancel/countdown, user stream) | d6ab3d9 | L0 | none | unit tests with httptest only (signing, routes, caps, error classes, `/ws/<key>` dial) |
+  | Aster perps execution, v3 API-wallet auth (place / read-back / cancel / batch / user stream) | 0acfd6d | L2 | mainnet | 2026-12-16 `test_aster_orders -live -confirm-mainnet`, 0 failures: oid 35158629896 NEW 224.1 ms → openOrders → WS open 82.5 ms → cancel 165.1 ms → WS canceled 1.5 ms → gone; batch oids 35158630114/115 placed and cancelled by clientOrderId; final openOrders 0, position flat. Auth: EIP-712 `AsterSignTransaction`/1666 over the urlencoded params with a µs `nonce` and the API-wallet `signer` |
   | Aster perps public market WS | d6ab3d9 | L1 | mainnet | 20 s read-only probe 2026-11-05: bookTicker 272, aggTrade 6, depth 190, kline 6 events for BTCUSDT/ETHUSDT |
   | Binance futures cancel/get by order id | eee4f03 | L0 | none | httptest unit tests |
   | Binance spot REST + user stream implementation | abb6b66 | L0 | none | unit/fake WS coverage; subsequent Demo validation below |
@@ -190,5 +191,16 @@ body: |
   - **Assumptions to confirm on the first live run:** Aster echoes `clientOrderId` in batch place/cancel responses; the `/ws/<listenKey>` ORDER_TRADE_UPDATE payload matches the Binance shape (it matches the doc, not yet seen live); `countdownTime` 0 stops the timer.
   - **Correction:** Aster has a documented testnet website. Signed API and WS behavior have not been validated here and the wallet security warning remains unresolved. The current tool is mainnet-only and requires `-live -confirm-mainnet` plus `ASTER_API_KEY` / `ASTER_API_SECRET`. Do not bypass the warning.
   - **Inherited implementation:** cancel/get by exchange order id now exist in the shared futures client, but have not been exercised against Aster. **Not built:** Aster spot (`sapi.asterdex.com`, v3 wallet signing) and WS order placement (none in the docs checked).
+  - **Limits from the docs, not enforced in code beyond what the shared client does:** WS connection 24 h, 10 inbound msg/s, 200 streams per connection; 429 backs off, repeated 429 leads to a 418 IP ban.
+
+  ## Aster perps — v3 API-wallet migration and first live order (2026-12-16, L2 mainnet)
+
+  The venue replaced the HMAC order family: `/fapi/v1/{order,batchOrders,allOpenOrders,openOrders}` answer 404 HTML on `fapi.asterdex.com`, `/fapi/v2/{positionRisk,balance}` still answer `-2014` under a dashboard key, and `/fapi/v3/{order,openOrders,listenKey}` demand a `nonce`. Signed requests now use an Aster Pro **API wallet** (AGENT): `signer` = the wallet address, `nonce` = microseconds, and an EIP-712 signature over domain `AsterSignTransaction`/`1`/`1666`/`0x0`, type `Message{msg:string}`, where `msg` is the urlencoded parameter set including `nonce` and `signer`. `user` is not part of the signed message. Full evidence: issue #20; contract: R11.
+
+  - **Implemented:** additive seam in `pkg/binance/futures` (`Signer`/`APIPrefix`/`HTTPTimeout`/`SignListenKey`; nil signer keeps the HMAC path byte-identical), `pkg/aster/futures` wiring to `/fapi/v3`, the signed listenKey lifecycle, and `-4227`/`-1000`+"nonce" treated as definite non-execution. `pkg/contract/asfutures` surface unchanged.
+  - L2 PASS: single GTX place / read-back / cancel and a batch of two on mainnet, WS NEW and CANCELED matched by oid, final openOrders 0.
+  - **Measured (one sample, from this Mac over Cloudflare WARP — network-bound, not venue-bound):** cold `GET /fapi/v1/time` warm-up 6.3 s; place send→ack 224.1 ms; ack→WS open 82.5 ms; cancel send→ack 165.1 ms; ack→WS canceled 1.5 ms.
+  - **Assumptions now settled:** batch place and cancel-by-clientOrderId both worked (oids echoed per item); the `/ws/<listenKey>` `ORDER_TRADE_UPDATE` payload matches the Binance shape. **Still unproven:** `countdownCancelAll` with `countdownTime` 0 on Aster, and any fill path (no order was allowed to fill — every order was post-only and cancelled).
+  - **Operational note:** the tool needs `-live -confirm-mainnet` plus both `ASTER_API_KEY` (wallet address) and `ASTER_API_SECRET` (its private key); a 30 s HTTP timeout is required from this host, where a cold call exceeds the 10 s default.
   - **Limits from the docs, not enforced in code beyond what the shared client does:** WS connection 24 h, 10 inbound msg/s, 200 streams per connection; 429 backs off, repeated 429 leads to a 418 IP ban.
 ---

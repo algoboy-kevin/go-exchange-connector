@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -68,6 +69,11 @@ func (e *transportError) Unwrap() error { return e.err }
 // request, an HTTP 5xx, or Binance code −1007 ("execution status unknown").
 // Callers must reconcile state (e.g. query the order) rather than blindly
 // retry.
+//
+// Aster's nonce rejections are the exception the other way: −4227 (the request
+// was not processed within the nonce window) and a −1000 replay of an already
+// used nonce mean the venue provably did not execute the request, whatever
+// status code carried them, so they are never uncertain.
 func IsUncertain(err error) bool {
 	if err == nil {
 		return false
@@ -81,12 +87,28 @@ func IsUncertain(err error) bool {
 	}
 	var ae *APIError
 	if errors.As(err, &ae) {
+		if isDefiniteNonExecution(ae) {
+			return false
+		}
 		if ae.HTTPStatus >= 500 {
 			return true
 		}
 		return ae.Code == -1007
 	}
 	return false
+}
+
+const (
+	codeNonceWindowElapsed = -4227
+	codeUnknown            = -1000
+)
+
+// isDefiniteNonExecution reports a venue rejection that guarantees the request
+// was not processed. −1000 is Binance's generic code, so the replay form is
+// recognised by its message naming the nonce.
+func isDefiniteNonExecution(e *APIError) bool {
+	return e.Code == codeNonceWindowElapsed ||
+		(e.Code == codeUnknown && strings.Contains(strings.ToLower(e.Msg), "nonce"))
 }
 
 // IsRateLimited reports whether the request was rejected by a rate limit: an

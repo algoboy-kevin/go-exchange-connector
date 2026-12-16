@@ -3,7 +3,7 @@ package futures
 import "testing"
 
 // TestEndpointContract is the package's venue-literal test. It pins the
-// production hosts and the v2 positions route as a pure configuration
+// production hosts and the v3 positions route as a pure configuration
 // contract: it reads the exported constants and the derived MarketOptions and
 // never constructs a Client, dials, or starts a server. Every test in this
 // package that builds a client drives an httptest server, so no dial-capable
@@ -15,8 +15,8 @@ func TestEndpointContract(t *testing.T) {
 	if WSBaseURL != "wss://fstream.asterdex.com" {
 		t.Errorf("WSBaseURL = %q, want the Aster production WebSocket host", WSBaseURL)
 	}
-	if PositionRiskPath != "/fapi/v2/positionRisk" {
-		t.Errorf("PositionRiskPath = %q, want the v2 route Aster documents", PositionRiskPath)
+	if PositionRiskPath != "/fapi/v3/positionRisk" {
+		t.Errorf("PositionRiskPath = %q, want the v3 route Aster serves", PositionRiskPath)
 	}
 	o := MarketOptions()
 	if o.PerpMarketWS != "wss://fstream.asterdex.com/ws" {
