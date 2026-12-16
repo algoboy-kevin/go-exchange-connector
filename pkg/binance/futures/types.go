@@ -162,3 +162,38 @@ type PositionRisk struct {
 	UnRealizedProfit string `json:"unRealizedProfit"`
 	Leverage         string `json:"leverage"`
 }
+
+// Balance is one asset row of GET /fapi/v2/balance (Binance) and
+// GET /fapi/v3/balance (Aster). Decimals are strings. UpdateTime is the
+// venue's millisecond stamp for the row, 0 when the venue sends none.
+type Balance struct {
+	Asset              string `json:"asset"`
+	Balance            string `json:"balance"`
+	AvailableBalance   string `json:"availableBalance"`
+	CrossWalletBalance string `json:"crossWalletBalance"`
+	CrossUnPnl         string `json:"crossUnPnl"`
+	MaxWithdrawAmount  string `json:"maxWithdrawAmount"`
+	MarginAvailable    bool   `json:"marginAvailable"`
+	UpdateTime         int64  `json:"updateTime"`
+}
+
+// Bracket is one symbol's notional-and-leverage ladder, as returned by
+// GET /fapi/v1/leverageBracket (Binance) and GET /fapi/v3/leverageBrackets
+// (Aster). Binance answers one object per symbol in an array.
+type Bracket struct {
+	Symbol   string        `json:"symbol"`
+	Brackets []BracketTier `json:"brackets"`
+}
+
+// BracketTier is one step of a symbol's ladder. InitialLeverage is the cap
+// inside [NotionalFloor, NotionalCap), MaintMarginRatio a fraction (0.0065 is
+// 0.65%) and Cum the venue's running maintenance-margin sum. The venue sends
+// these as JSON numbers, so they stay float64.
+type BracketTier struct {
+	Bracket          int     `json:"bracket"`
+	InitialLeverage  float64 `json:"initialLeverage"`
+	NotionalCap      float64 `json:"notionalCap"`
+	NotionalFloor    float64 `json:"notionalFloor"`
+	MaintMarginRatio float64 `json:"maintMarginRatio"`
+	Cum              float64 `json:"cum"`
+}

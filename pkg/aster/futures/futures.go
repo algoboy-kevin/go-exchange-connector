@@ -13,6 +13,7 @@
 //     instead of a timestamp and an HMAC (signer.go); the public market-data
 //     routes keep their /fapi/v1 paths and stay unsigned;
 //   - positions: GET /fapi/v3/positionRisk;
+//   - account reads: GET /fapi/v3/balance and GET /fapi/v3/leverageBrackets;
 //   - user stream: wss://fstream.asterdex.com/ws/<listenKey>, no events filter,
 //     and the listen key lifecycle is signed like any other v3 route;
 //   - no testnet is documented, so there is no Network option;
@@ -41,6 +42,11 @@ const (
 	WSBaseURL = "wss://fstream.asterdex.com"
 	// PositionRiskPath is the v3 positions route.
 	PositionRiskPath = "/fapi/v3/positionRisk"
+	// BalancePath is the v3 account-balance route (weight 5).
+	BalancePath = "/fapi/v3/balance"
+	// LeverageBracketsPath is the v3 leverage-bracket route (weight 1). The
+	// singular /fapi/v3/leverageBracket is deprecated and answers the same.
+	LeverageBracketsPath = "/fapi/v3/leverageBrackets"
 
 	apiPrefix   = "/fapi/v3"
 	httpTimeout = 30 * time.Second
@@ -54,6 +60,9 @@ type (
 	BatchItem         = bn.BatchItem
 	ExchangeInfo      = bn.ExchangeInfo
 	PositionRisk      = bn.PositionRisk
+	Balance           = bn.Balance
+	Bracket           = bn.Bracket
+	BracketTier       = bn.BracketTier
 	APIError          = bn.APIError
 	ConfigError       = bn.ConfigError
 	UserStream        = bn.UserStream
@@ -98,16 +107,18 @@ func New(cfg Config) (*Client, error) {
 		return nil, err
 	}
 	return bn.New(bn.Config{
-		BaseURL:          base,
-		APIKey:           cfg.APIKey,
-		APISecret:        cfg.APISecret,
-		RecvWindow:       cfg.RecvWindow,
-		HTTP:             cfg.HTTP,
-		Signer:           signer,
-		APIPrefix:        apiPrefix,
-		HTTPTimeout:      httpTimeout,
-		SignListenKey:    true,
-		PositionRiskPath: PositionRiskPath,
+		BaseURL:              base,
+		APIKey:               cfg.APIKey,
+		APISecret:            cfg.APISecret,
+		RecvWindow:           cfg.RecvWindow,
+		HTTP:                 cfg.HTTP,
+		Signer:               signer,
+		APIPrefix:            apiPrefix,
+		HTTPTimeout:          httpTimeout,
+		SignListenKey:        true,
+		PositionRiskPath:     PositionRiskPath,
+		BalancePath:          BalancePath,
+		LeverageBracketsPath: LeverageBracketsPath,
 	})
 }
 

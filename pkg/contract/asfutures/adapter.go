@@ -1,7 +1,8 @@
 // Package asfutures adapts the Aster perpetuals client to the shared contract.
-// Aster's order, batch, cancel, countdown and position semantics match Binance
-// USDⓈ-M (batch caps place 5 / cancel 10, post-only is GTX, countdownTime 0
-// stops the timer), so this reuses the bnfutures adapter over the Aster client.
+// Aster's order, batch, cancel, countdown, position and balance semantics match
+// Binance USDⓈ-M (batch caps place 5 / cancel 10, post-only is GTX, countdownTime
+// 0 stops the timer, a USDT-settled wallet), so this reuses the bnfutures
+// adapter over the Aster client.
 package asfutures
 
 import (
@@ -20,6 +21,7 @@ var (
 	_ contract.DeadManSwitch  = (*Adapter)(nil)
 	_ contract.PositionReader = (*Adapter)(nil)
 	_ contract.LeverageSetter = (*Adapter)(nil)
+	_ contract.AccountReader  = (*Adapter)(nil)
 )
 
 // New wraps a configured Aster futures client.

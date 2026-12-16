@@ -18,6 +18,12 @@ func TestEndpointContract(t *testing.T) {
 	if PositionRiskPath != "/fapi/v3/positionRisk" {
 		t.Errorf("PositionRiskPath = %q, want the v3 route Aster serves", PositionRiskPath)
 	}
+	if BalancePath != "/fapi/v3/balance" {
+		t.Errorf("BalancePath = %q, want the v3 balance route", BalancePath)
+	}
+	if LeverageBracketsPath != "/fapi/v3/leverageBrackets" {
+		t.Errorf("LeverageBracketsPath = %q, want the v3 plural bracket route", LeverageBracketsPath)
+	}
 	o := MarketOptions()
 	if o.PerpMarketWS != "wss://fstream.asterdex.com/ws" {
 		t.Errorf("MarketOptions().PerpMarketWS = %q", o.PerpMarketWS)

@@ -21,6 +21,36 @@ func (c *Client) PositionRisk(ctx context.Context) ([]PositionRisk, error) {
 	return out, nil
 }
 
+// Balance reads every asset's wallet balance (GET the balance route, signed,
+// parameterless; default /fapi/v2/balance).
+func (c *Client) Balance(ctx context.Context) ([]Balance, error) {
+	body, err := c.do(ctx, http.MethodGet, c.balancePath, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	var out []Balance
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, &transportError{err: err}
+	}
+	return out, nil
+}
+
+// LeverageBrackets reads the notional-and-leverage ladder of every symbol (GET
+// the leverage-bracket route, signed, parameterless; default
+// /fapi/v1/leverageBracket). A symbol parameter would switch the venue to its
+// single-object answer, so this read never sends one.
+func (c *Client) LeverageBrackets(ctx context.Context) ([]Bracket, error) {
+	body, err := c.do(ctx, http.MethodGet, c.leverageBracketsPath, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	var out []Bracket
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, &transportError{err: err}
+	}
+	return out, nil
+}
+
 // SetLeverage sets the leverage for a symbol (POST <prefix>/leverage, signed).
 func (c *Client) SetLeverage(ctx context.Context, symbol string, leverage int) error {
 	p := newParams()

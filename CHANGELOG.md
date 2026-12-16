@@ -6,6 +6,47 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.15.0] — 2026-12-16
+
+Signed account reads on both futures profiles. **Additive**: two methods and three payload types on
+`pkg/binance/futures`, two absolute-route `Config` overrides, and `contract.AccountReader` satisfied by
+`pkg/contract/bnfutures` and `pkg/contract/asfutures`. No exported symbol is removed or changed, so a
+consumer needs no migration beyond the `replace` it already carries.
+
+### Added
+- `pkg/binance/futures`: `Client.Balance` (`GET /fapi/v2/balance`) and `Client.LeverageBrackets`
+  (`GET /fapi/v1/leverageBracket`) — signed, parameterless, issued through the same `do` path as every
+  other authenticated read, so an API-wallet signer signs them and an HMAC credential signs them
+  unchanged. Payload types `Balance` (decimals as strings, `UpdateTime` in milliseconds), `Bracket` and
+  `BracketTier` (bracket numbers stay numeric, as the venue sends them).
+- `Config.BalancePath` (default `/fapi/v2/balance`) and `Config.LeverageBracketsPath` (default
+  `/fapi/v1/leverageBracket`): absolute routes that `APIPrefix` does not rewrite, the same seam
+  `PositionRiskPath` already uses. The balance read is v2 while the API prefix is v1, and Aster serves
+  these two reads at `/fapi/v3/balance` (weight 5) and `/fapi/v3/leverageBrackets` (weight 1), so neither
+  call could be derived from the prefix.
+- `pkg/aster/futures`: `BalancePath` and `LeverageBracketsPath` constants, the `Balance`, `Bracket` and
+  `BracketTier` re-exports, and both paths wired into `New`.
+- `pkg/contract/bnfutures` and `pkg/contract/asfutures`: `contract.AccountReader` —
+  `Account(ctx) (contract.Account, error)` reads the USDT row and reports wallet balance as `Equity`,
+  available balance as `Available`, the row's `updateTime` as `At` (zero time when the venue sends none),
+  and an error when the read carries no USDT row.
+
+### Changed
+- A consumer reads an account with one call on Hyperliquid, Binance USDⓈ-M futures and Aster perps:
+  `contract.AccountReader` returns `contract.Account{Currency, Equity, Available, At}` on all three.
+
+### In scope, not landed
+- `LeverageBrackets` stays native-only — there is no `pkg/contract` bracket interface in this release.
+  `pkg/contract/types.go:5-6` keeps native payloads reachable for venue-only features, and Hyperliquid
+  has no uniform signed `{notionalCap, notionalFloor, maintMarginRatio, cum}` table to map onto: its
+  `meta.marginTables` can be empty on a HIP-3 dex (e.g. `xyz`) and `meta` is unsigned market metadata,
+  not a signed account bracket endpoint.
+
+### Known limits at cut
+- Both reads are unit-proven only: the tests drive an `httptest` server with the venue's recorded
+  payloads and recover the Aster API wallet from the signed wire string. No live venue read was run for
+  this release, so a green unit lane is evidence of the code path, not of the venue.
+
 ## [0.14.0] — 2026-12-16
 
 Aster perps move to the venue's v3 API-wallet authentication. **Additive** for every existing

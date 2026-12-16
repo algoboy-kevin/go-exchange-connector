@@ -21,7 +21,7 @@ const (
 )
 
 // Adapter implements contract.Trader, BatchLimiter, CancelAller, DeadManSwitch,
-// PositionReader and LeverageSetter for Binance USDS-M futures.
+// PositionReader, LeverageSetter and AccountReader for Binance USDS-M futures.
 type Adapter struct {
 	c *futures.Client
 }
@@ -36,7 +36,12 @@ var (
 	_ contract.DeadManSwitch  = (*Adapter)(nil)
 	_ contract.PositionReader = (*Adapter)(nil)
 	_ contract.LeverageSetter = (*Adapter)(nil)
+	_ contract.AccountReader  = (*Adapter)(nil)
 )
+
+// accountAsset is the collateral asset AccountReader reports; the venue settles
+// every USDⓈ-M contract in USDT.
+const accountAsset = "USDT"
 
 // MaxPlaceBatch is 5 on Binance USDS-M (batchOrders).
 func (*Adapter) MaxPlaceBatch() int { return maxPlaceBatch }
@@ -374,6 +379,32 @@ func (a *Adapter) Positions(ctx context.Context, symbol string) ([]contract.Posi
 		out = append(out, contract.Position{Symbol: p.Symbol, Qty: p.PositionAmt, EntryPrice: p.EntryPrice})
 	}
 	return out, nil
+}
+
+// Account reads the USDT wallet row and reports it as the shared shape: Equity
+// is the wallet balance and Available the free balance. At is the row's own
+// UpdateTime, or the zero time when the venue sends none.
+func (a *Adapter) Account(ctx context.Context) (contract.Account, error) {
+	rows, err := a.c.Balance(ctx)
+	if err != nil {
+		return contract.Account{}, err
+	}
+	for _, row := range rows {
+		if row.Asset != accountAsset {
+			continue
+		}
+		at := time.Time{}
+		if row.UpdateTime > 0 {
+			at = time.UnixMilli(row.UpdateTime).UTC()
+		}
+		return contract.Account{
+			Currency:  accountAsset,
+			Equity:    row.Balance,
+			Available: row.AvailableBalance,
+			At:        at,
+		}, nil
+	}
+	return contract.Account{}, fmt.Errorf("binance futures: balance has no %s row", accountAsset)
 }
 
 // SetLeverage sets leverage, then margin mode if mode is set. Binance names
