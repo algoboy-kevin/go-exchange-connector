@@ -11,13 +11,21 @@ import (
 	"github.com/algoboy-kevin/go-exchange-connector/pkg/contract"
 )
 
-// accountServer answers the signed balance read with body and records how many
-// requests reached it.
-func accountServer(t *testing.T, body string) (*Adapter, *int) {
+const v3AccountPayload = `{"totalWalletBalance":"122607.35137903","totalMarginBalance":"122622.35137903",
+	"availableBalance":"23.72469206",
+	"assets":[{"asset":"USDT","walletBalance":"122607.35137903","availableBalance":"23.72469206","marginBalance":"122622.35137903","unrealizedProfit":"15.00000000","marginAvailable":true,"updateTime":1617939110373}],
+	"updateTime":1617939110373}`
+
+type accountHit struct {
+	path  string
+	query string
+}
+
+func accountServer(t *testing.T, body string) (*Adapter, func() accountHit) {
 	t.Helper()
-	hits := new(int)
+	hits := new(accountHit)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		(*hits)++
+		*hits = accountHit{path: r.URL.Path, query: r.URL.RawQuery}
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
@@ -25,28 +33,30 @@ func accountServer(t *testing.T, body string) (*Adapter, *int) {
 	if err != nil {
 		t.Fatalf("futures.New: %v", err)
 	}
-	return New(c), hits
+	return New(c), func() accountHit { return *hits }
 }
 
-func TestAccountMapsTheUSDTWalletRow(t *testing.T) {
-	a, hits := accountServer(t, `[{"asset":"BUSD","balance":"5.0","availableBalance":"5.0","crossWalletBalance":"5.0","crossUnPnl":"0.0","maxWithdrawAmount":"5.0","marginAvailable":false,"updateTime":0},
-	                            {"asset":"USDT","balance":"122607.35137903","availableBalance":"23.72469206","crossWalletBalance":"23.72469206","crossUnPnl":"0.00000000","maxWithdrawAmount":"23.72469206","marginAvailable":true,"updateTime":1617939110373}]`)
+func TestAccountReportsTheVenueAccountTotals(t *testing.T) {
+	a, hit := accountServer(t, v3AccountPayload)
 
 	acc, err := a.Account(context.Background())
 	if err != nil {
 		t.Fatalf("Account: %v", err)
 	}
-	if *hits != 1 {
-		t.Errorf("balance read served %d requests, want 1", *hits)
+	if got := hit().path; got != "/fapi/v3/account" {
+		t.Errorf("path = %s, want /fapi/v3/account", got)
+	}
+	if hit().query == "" {
+		t.Error("the account read sent no signed query")
 	}
 	if acc.Currency != "USDT" {
 		t.Errorf("Currency = %q, want USDT", acc.Currency)
 	}
-	if acc.Equity != "122607.35137903" {
-		t.Errorf("Equity = %q, want the wallet balance decimal string", acc.Equity)
+	if acc.Equity != "122622.35137903" {
+		t.Errorf("Equity = %q, want the venue's totalMarginBalance", acc.Equity)
 	}
 	if acc.Available != "23.72469206" {
-		t.Errorf("Available = %q, want the available balance decimal string", acc.Available)
+		t.Errorf("Available = %q, want the venue's availableBalance", acc.Available)
 	}
 	want := time.UnixMilli(1617939110373).UTC()
 	if !acc.At.Equal(want) {
@@ -54,12 +64,12 @@ func TestAccountMapsTheUSDTWalletRow(t *testing.T) {
 	}
 }
 
-func TestAccountWithoutUSDTRowIsAnError(t *testing.T) {
-	a, _ := accountServer(t, `[{"asset":"BUSD","balance":"5.0","availableBalance":"5.0"}]`)
+func TestAccountWithoutATotalMarginBalanceIsAnError(t *testing.T) {
+	a, _ := accountServer(t, `{"availableBalance":"23.72469206","assets":[{"asset":"USDT","walletBalance":"0.0"}]}`)
 
 	acc, err := a.Account(context.Background())
 	if err == nil {
-		t.Fatalf("Account returned %+v and no error for a balance read without a USDT row", acc)
+		t.Fatalf("Account returned %+v and no error for a read without totalMarginBalance", acc)
 	}
 	if acc != (contract.Account{}) {
 		t.Errorf("Account = %+v on error, want the zero value", acc)
@@ -67,7 +77,7 @@ func TestAccountWithoutUSDTRowIsAnError(t *testing.T) {
 }
 
 func TestAccountWithoutAVenueStampKeepsTheZeroTime(t *testing.T) {
-	a, _ := accountServer(t, `[{"asset":"USDT","balance":"10.0","availableBalance":"9.0","updateTime":0}]`)
+	a, _ := accountServer(t, `{"totalMarginBalance":"10.0","availableBalance":"9.0","updateTime":0}`)
 
 	acc, err := a.Account(context.Background())
 	if err != nil {

@@ -13,7 +13,9 @@
 //     instead of a timestamp and an HMAC (signer.go); the public market-data
 //     routes keep their /fapi/v1 paths and stay unsigned;
 //   - positions: GET /fapi/v3/positionRisk;
-//   - account reads: GET /fapi/v3/balance and GET /fapi/v3/leverageBrackets;
+//   - account reads: GET /fapi/v3/balance, GET /fapi/v3/accountWithJoinMargin
+//     (the join-margin account: the USDT wallet alone under-reports a wallet
+//     holding collateral in another asset) and GET /fapi/v3/leverageBrackets;
 //   - user stream: wss://fstream.asterdex.com/ws/<listenKey>, no events filter,
 //     and the listen key lifecycle is signed like any other v3 route;
 //   - no testnet is documented, so there is no Network option;
@@ -44,6 +46,10 @@ const (
 	PositionRiskPath = "/fapi/v3/positionRisk"
 	// BalancePath is the v3 account-balance route (weight 5).
 	BalancePath = "/fapi/v3/balance"
+	// AccountPath is the v3 join-margin account route. The non-join-margin
+	// /fapi/v3/account reports the USDT wallet alone, so an account holding
+	// collateral in USD1 reads 0 there.
+	AccountPath = "/fapi/v3/accountWithJoinMargin"
 	// LeverageBracketsPath is the v3 leverage-bracket route (weight 1). The
 	// singular /fapi/v3/leverageBracket is deprecated and answers the same.
 	LeverageBracketsPath = "/fapi/v3/leverageBrackets"
@@ -60,6 +66,8 @@ type (
 	BatchItem         = bn.BatchItem
 	ExchangeInfo      = bn.ExchangeInfo
 	PositionRisk      = bn.PositionRisk
+	Account           = bn.Account
+	AccountAsset      = bn.AccountAsset
 	Balance           = bn.Balance
 	Bracket           = bn.Bracket
 	BracketTier       = bn.BracketTier
@@ -117,6 +125,7 @@ func New(cfg Config) (*Client, error) {
 		HTTPTimeout:          httpTimeout,
 		SignListenKey:        true,
 		PositionRiskPath:     PositionRiskPath,
+		AccountPath:          AccountPath,
 		BalancePath:          BalancePath,
 		LeverageBracketsPath: LeverageBracketsPath,
 	})
