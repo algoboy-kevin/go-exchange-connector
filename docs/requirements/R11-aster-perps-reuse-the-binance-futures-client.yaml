@@ -4,7 +4,7 @@ statement: "Aster perps authenticate as an API wallet: every signed request carr
 rationale: "Aster retired the HMAC order routes: /fapi/v1/order answers 404 and /fapi/v3 refuses any signed request without a nonce, so configuring the Binance client for Aster is only honest behind an opt-in signer seam."
 priority: should
 phase: "0.14.0"
-state: approved
+state: done
 features: [F2]
 needs: []
 blocked: false
@@ -31,8 +31,9 @@ criteria:
     evidence_level: unit
   - id: R11.5
     text: "an authenticated Aster order is accepted by the venue"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"- L2 PASS: single GTX place / read-back / cancel and a batch of two on mainnet, WS NEW and CANCELED matched by oid, final openOrders 0." -- docs/supporting/DOC2-exchange-audit.md:201'
+    evidence_level: production
   - id: R11.6
     text: "the shared Binance futures client keeps its HMAC request path when no signer is configured"
     state: passed
