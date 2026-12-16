@@ -8,12 +8,17 @@
 // docs.asterdex.com/for-developers/aster-api/api-documentation.md):
 //
 //   - hosts: REST https://fapi.asterdex.com, WS wss://fstream.asterdex.com;
-//   - positions: GET /fapi/v2/positionRisk (Binance uses v3);
-//   - user stream: wss://fstream.asterdex.com/ws/<listenKey>, no events filter;
+//   - signing: every signed route lives under /fapi/v3 and carries a
+//     microsecond nonce, the API-wallet address and an EIP-712 signature
+//     instead of a timestamp and an HMAC (signer.go); the public market-data
+//     routes keep their /fapi/v1 paths and stay unsigned;
+//   - positions: GET /fapi/v3/positionRisk;
+//   - user stream: wss://fstream.asterdex.com/ws/<listenKey>, no events filter,
+//     and the listen key lifecycle is signed like any other v3 route;
 //   - no testnet is documented, so there is no Network option;
-//   - signing, order/batch/cancel routes, batch caps (place 5, cancel 10),
-//     countdownCancelAll (0 stops the timer), listenKey lifecycle and the
-//     ORDER_TRADE_UPDATE / ACCOUNT_UPDATE payloads match Binance.
+//   - order/batch/cancel routes, batch caps (place 5, cancel 10),
+//     countdownCancelAll (0 stops the timer) and the ORDER_TRADE_UPDATE /
+//     ACCOUNT_UPDATE payloads match Binance.
 //
 // Limits from the doc: a WS connection lives 24 h, the server pings every 5 min
 // (no pong in 15 min closes it), at most 10 inbound msg/s and 200 streams per
@@ -34,8 +39,11 @@ const (
 	BaseURL = "https://fapi.asterdex.com"
 	// WSBaseURL is the production WebSocket host.
 	WSBaseURL = "wss://fstream.asterdex.com"
-	// PositionRiskPath is the positions route Aster documents.
-	PositionRiskPath = "/fapi/v2/positionRisk"
+	// PositionRiskPath is the v3 positions route.
+	PositionRiskPath = "/fapi/v3/positionRisk"
+
+	apiPrefix   = "/fapi/v3"
+	httpTimeout = 30 * time.Second
 )
 
 // Types are shared with the Binance futures client; the payloads are identical.
@@ -65,14 +73,18 @@ var (
 )
 
 // Config configures a Client. BaseURL defaults to the production host; tests
-// point it at an httptest server. RecvWindow defaults to 5 s and HTTP to a
-// client with a 10 s timeout. APIKey/APISecret may be empty for public routes.
+// point it at an httptest server. An API wallet needs APIWalletAddress and
+// APIWalletPrivateKey together and signs every signed route; without them the
+// shared client keeps its HMAC path, which Aster's v3 routes do not accept.
+// RecvWindow defaults to 5 s.
 type Config struct {
-	BaseURL    string
-	APIKey     string
-	APISecret  string
-	RecvWindow time.Duration
-	HTTP       *http.Client
+	BaseURL             string
+	APIKey              string
+	APISecret           string
+	APIWalletAddress    string
+	APIWalletPrivateKey string
+	RecvWindow          time.Duration
+	HTTP                *http.Client
 }
 
 // New builds an Aster futures client.
@@ -81,14 +93,32 @@ func New(cfg Config) (*Client, error) {
 	if base == "" {
 		base = BaseURL
 	}
+	signer, err := cfg.walletSigner()
+	if err != nil {
+		return nil, err
+	}
 	return bn.New(bn.Config{
 		BaseURL:          base,
 		APIKey:           cfg.APIKey,
 		APISecret:        cfg.APISecret,
 		RecvWindow:       cfg.RecvWindow,
 		HTTP:             cfg.HTTP,
+		Signer:           signer,
+		APIPrefix:        apiPrefix,
+		HTTPTimeout:      httpTimeout,
+		SignListenKey:    true,
 		PositionRiskPath: PositionRiskPath,
 	})
+}
+
+func (c Config) walletSigner() (Signer, error) {
+	switch {
+	case c.APIWalletAddress == "" && c.APIWalletPrivateKey == "":
+		return nil, nil
+	case c.APIWalletAddress == "" || c.APIWalletPrivateKey == "":
+		return nil, &ConfigError{Reason: "an API wallet needs both APIWalletAddress and APIWalletPrivateKey"}
+	}
+	return NewWalletSigner(c.APIWalletAddress, c.APIWalletPrivateKey)
 }
 
 // UserStreamConfig configures a user-data stream. WSURL defaults to the

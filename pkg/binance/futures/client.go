@@ -12,7 +12,15 @@
 // signature = hex(HMAC_SHA256(APISecret, queryString)) last. The query is
 // built in insertion order, so the string that is signed is byte-for-byte the
 // string that is sent. X-MBX-APIKEY carries the key. The listenKey endpoints
-// are signed with the API key header only (no timestamp, no signature).
+// are signed with the API key header only (no timestamp, no signature) unless
+// Config.SignListenKey puts them on the signer.
+//
+// A Config with a Signer switches the signed routes to the API-wallet
+// contract Aster serves under /fapi/v3: the parameters are appended with
+// nonce, signer and the Signer's EIP-712 signature instead of
+// recvWindow/timestamp/HMAC, the request carries no X-MBX-APIKEY header, and
+// every signed route moves to Config.APIPrefix. Public market data keeps its
+// literal /fapi/v1 paths and stays unsigned.
 package futures
 
 import (
@@ -45,14 +53,28 @@ const (
 	mainnetBaseURL = "https://fapi.binance.com"
 	testnetBaseURL = "https://demo-fapi.binance.com"
 
+	defaultAPIPrefix        = "/fapi/v1"
 	defaultPositionRiskPath = "/fapi/v3/positionRisk"
 	defaultRecvWindow       = 5 * time.Second
 	defaultHTTPTimeout      = 10 * time.Second
 )
 
+// AsterSignerLike is the API-wallet request signer an Aster-style venue needs.
+// It mirrors pkg/aster/futures.Signer method for method, so this package never
+// imports that one and an Aster wallet signer satisfies both interfaces.
+type AsterSignerLike interface {
+	// Signer is the wallet address sent as the `signer` parameter.
+	Signer() string
+	// Sign returns the microsecond nonce and the signature over the encoded
+	// parameter string. The request sends that string, then nonce, signer and
+	// signature in that order.
+	Sign(param string) (nonce int64, signature string, err error)
+}
+
 // Config configures a Client. Network picks a default host; BaseURL overrides
-// it (tests point it at an httptest server). RecvWindow defaults to 5s and
-// HTTP defaults to a client with a 10s timeout.
+// it (tests point it at an httptest server). RecvWindow defaults to 5s, HTTP to
+// a 10s timeout, APIPrefix to /fapi/v1 and PositionRiskPath to
+// /fapi/v3/positionRisk. A nil Signer keeps the HMAC path.
 type Config struct {
 	Network    Network
 	BaseURL    string
@@ -60,9 +82,22 @@ type Config struct {
 	APISecret  string
 	RecvWindow time.Duration
 	HTTP       *http.Client
-	// PositionRiskPath overrides the positionRisk route. Default
-	// /fapi/v3/positionRisk (Binance); Aster serves /fapi/v2/positionRisk.
+	// PositionRiskPath overrides the positionRisk route. It is an absolute
+	// route and APIPrefix does not rewrite it. Default /fapi/v3/positionRisk
+	// (Binance); Aster serves /fapi/v3/positionRisk too.
 	PositionRiskPath string
+	// Signer replaces the HMAC credential on every signed route. nil is the
+	// Binance path, unchanged.
+	Signer AsterSignerLike
+	// APIPrefix is the prefix of every signed route; public market-data
+	// routes keep their literal /fapi/v1 paths. Empty means /fapi/v1.
+	APIPrefix string
+	// HTTPTimeout is the timeout of the client built when HTTP is nil. Empty
+	// or zero means 10s.
+	HTTPTimeout time.Duration
+	// SignListenKey routes the listenKey lifecycle through Signer and
+	// APIPrefix. false keeps the unsigned /fapi/v1/listenKey calls.
+	SignListenKey bool
 }
 
 // Client is a Binance USDⓈ-M REST client. It is safe for concurrent use.
@@ -75,6 +110,9 @@ type Client struct {
 	recvWindow time.Duration
 	http       *http.Client
 
+	apiPrefix        string
+	signer           AsterSignerLike
+	signListenKey    bool
 	positionRiskPath string
 
 	// timeOffset is server−local in milliseconds, applied to every signed
@@ -108,7 +146,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	hc := cfg.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: defaultHTTPTimeout}
+		hc = &http.Client{Timeout: cmp.Or(cfg.HTTPTimeout, defaultHTTPTimeout)}
 	}
 	return &Client{
 		baseURL:    base,
@@ -117,6 +155,9 @@ func New(cfg Config) (*Client, error) {
 		recvWindow: recv,
 		http:       hc,
 
+		apiPrefix:        cmp.Or(cfg.APIPrefix, defaultAPIPrefix),
+		signer:           cfg.Signer,
+		signListenKey:    cfg.SignListenKey,
 		positionRiskPath: cmp.Or(cfg.PositionRiskPath, defaultPositionRiskPath),
 	}, nil
 }
@@ -171,23 +212,43 @@ func signQuery(secret, payload string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// do executes an HTTP request against path. When signed, it appends
-// recvWindow, timestamp and signature (in that order) to the encoded params.
-// The API key header is always sent (harmless on public endpoints, required on
-// the listenKey endpoints that are otherwise unsigned).
+// signedPath places a signed route under APIPrefix. Public market-data routes
+// keep their literal /fapi/v1 path and do not come through here.
+func (c *Client) signedPath(route string) string { return c.apiPrefix + route }
+
+// do executes an HTTP request against path. When signed, either the HMAC path
+// appends recvWindow, timestamp and signature (in that order) to the encoded
+// params, or — with a Signer configured — the params are signed once and the
+// request carries nonce, signer and that signature instead, with no API key
+// header. The signed text is byte-identical to the text sent before the
+// signature: the venue re-derives it from the received parameters.
 func (c *Client) do(ctx context.Context, method, path string, p *params, signed bool) ([]byte, error) {
 	q := ""
 	if p != nil {
 		q = p.encode()
 	}
 	if signed {
-		if q != "" {
-			q += "&"
+		switch {
+		case c.signer == nil:
+			if q != "" {
+				q += "&"
+			}
+			q += "recvWindow=" + strconv.FormatInt(c.recvWindow.Milliseconds(), 10)
+			ts := time.Now().UnixMilli() + c.timeOffset.Load()
+			q += "&timestamp=" + strconv.FormatInt(ts, 10)
+			q += "&signature=" + signQuery(c.apiSecret, q)
+		default:
+			nonce, signature, err := c.signer.Sign(q)
+			if err != nil {
+				return nil, &ConfigError{Reason: "sign request: " + err.Error()}
+			}
+			if q != "" {
+				q += "&"
+			}
+			q += "nonce=" + strconv.FormatInt(nonce, 10)
+			q += "&signer=" + c.signer.Signer()
+			q += "&signature=" + signature
 		}
-		q += "recvWindow=" + strconv.FormatInt(c.recvWindow.Milliseconds(), 10)
-		ts := time.Now().UnixMilli() + c.timeOffset.Load()
-		q += "&timestamp=" + strconv.FormatInt(ts, 10)
-		q += "&signature=" + signQuery(c.apiSecret, q)
 	}
 
 	u := c.baseURL + path
@@ -199,7 +260,7 @@ func (c *Client) do(ctx context.Context, method, path string, p *params, signed 
 	if err != nil {
 		return nil, &transportError{err: err}
 	}
-	if c.apiKey != "" {
+	if c.signer == nil && c.apiKey != "" {
 		req.Header.Set("X-MBX-APIKEY", c.apiKey)
 	}
 

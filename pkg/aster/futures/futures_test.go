@@ -64,8 +64,8 @@ func TestDefaultBaseURL(t *testing.T) {
 	}
 }
 
-// Aster serves positionRisk at v2; Binance's v3 route must not be used.
-func TestPositionRiskUsesV2(t *testing.T) {
+// Positions are read from Aster's v3 route.
+func TestPositionRiskUsesV3(t *testing.T) {
 	var path string
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		path = r.URL.Path
@@ -76,8 +76,8 @@ func TestPositionRiskUsesV2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != "/fapi/v2/positionRisk" {
-		t.Errorf("path = %s, want /fapi/v2/positionRisk", path)
+	if path != "/fapi/v3/positionRisk" {
+		t.Errorf("path = %s, want /fapi/v3/positionRisk", path)
 	}
 	if len(rows) != 1 || rows[0].PositionAmt != "-10.000" || rows[0].PositionSide != "SHORT" {
 		t.Errorf("rows = %+v", rows)
@@ -97,7 +97,7 @@ func TestNewOrderSignedAndShaped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotMethod != http.MethodPost || gotPath != "/fapi/v1/order" {
+	if gotMethod != http.MethodPost || gotPath != "/fapi/v3/order" {
 		t.Errorf("%s %s", gotMethod, gotPath)
 	}
 	for k, v := range map[string]string{"symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "timeInForce": "GTX", "quantity": "0.001", "price": "50000", "newClientOrderId": "cid1"} {
@@ -123,7 +123,7 @@ func TestBatchCapsAreLocal(t *testing.T) {
 func TestErrorClassification(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/fapi/v1/order":
+		case "/fapi/v3/order":
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"code":-1007,"msg":"Timeout waiting for response from backend server."}`))
 		default:
