@@ -2,7 +2,7 @@
 id: F6
 title: "Settlement income read and order-trade realized PnL"
 layer: "contract"
-state: in_progress
+state: shipped
 needs: [F3]
 optional_needs: []
 specs: []

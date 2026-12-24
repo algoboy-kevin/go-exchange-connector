@@ -20,7 +20,7 @@ rationale: >-
   and takes no `page` parameter, so the walk is by time window on both venues.
 priority: must
 phase: "0.16.0"
-state: draft
+state: done
 features: [F6]
 needs: []
 blocked: false
