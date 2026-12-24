@@ -42,3 +42,29 @@ func TestAdapterOverAsterClient(t *testing.T) {
 		t.Errorf("paths = %v, want [/fapi/v3/positionRisk]", paths)
 	}
 }
+
+// The Aster adapter offers the income read on the v3 route the venue serves.
+func TestIncomeReadsTheAsterV3Route(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		_, _ = w.Write([]byte(`[{"symbol":"FUTUUSDT","incomeType":"REALIZED_PNL","income":"1.25","asset":"USDT","info":"","time":1798107647000,"tranId":"9689322392","tradeId":"2059192"}]`))
+	}))
+	defer srv.Close()
+	c, err := futures.New(futures.Config{BaseURL: srv.URL, APIKey: "k", APISecret: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New(c)
+	var reader contract.IncomeReader = a
+	rows, err := reader.Income(context.Background(), contract.IncomeRequest{Symbol: "FUTUUSDT"})
+	if err != nil {
+		t.Fatalf("Income: %v", err)
+	}
+	if len(paths) != 1 || paths[0] != "/fapi/v3/income" {
+		t.Errorf("paths = %v, want [/fapi/v3/income]", paths)
+	}
+	if len(rows) != 1 || rows[0].Income != "1.25" || rows[0].TradeID != "2059192" || rows[0].TimeMs != 1798107647000 {
+		t.Errorf("rows = %+v, want the venue row mapped", rows)
+	}
+}

@@ -352,3 +352,72 @@ func (f numberField) literal() (string, error) {
 func (f numberField) notANumber(literal string) error {
 	return fmt.Errorf("futures account payload: %s = %q is not a number", f.name, literal)
 }
+
+func (f numberField) stringValue() (string, error) {
+	text := strings.TrimSpace(string(f.raw))
+	if text == "" || text == "null" {
+		return "", nil
+	}
+	if text[0] == '"' {
+		var quoted string
+		if err := json.Unmarshal(f.raw, &quoted); err != nil {
+			return "", f.notANumber(text)
+		}
+		return quoted, nil
+	}
+	if _, err := strconv.ParseInt(text, 10, 64); err != nil {
+		return "", f.notANumber(text)
+	}
+	return text, nil
+}
+
+// IncomeReq selects income-history rows from the signed income route. Zero
+// Symbol, IncomeType or times leave that filter open; Limit is the venue page
+// size, and zero or above the venue maximum uses the maximum.
+type IncomeReq struct {
+	Symbol     string
+	IncomeType string
+	StartMs    int64
+	EndMs      int64
+	Limit      int
+}
+
+// Income is one row of the venue's income history. Amounts stay the decimal
+// strings the venue sent; Time is the venue's millisecond stamp and TradeID its
+// trade id, both empty or zero when the row carries none.
+type Income struct {
+	Symbol     string `json:"symbol"`
+	IncomeType string `json:"incomeType"`
+	Income     string `json:"income"`
+	Asset      string `json:"asset"`
+	Info       string `json:"info"`
+	Time       int64  `json:"time"`
+	TradeID    string `json:"tradeId"`
+}
+
+// UnmarshalJSON takes time as a JSON number or numeric string and tradeId as a
+// string or number, like Account.updateTime: Aster string-encodes numerics on
+// its v3 routes.
+func (r *Income) UnmarshalJSON(body []byte) error {
+	type incomeAlias Income
+	var wire struct {
+		*incomeAlias
+		Time    json.RawMessage `json:"time"`
+		TradeID json.RawMessage `json:"tradeId"`
+	}
+	wire.incomeAlias = (*incomeAlias)(r)
+	if err := json.Unmarshal(body, &wire); err != nil {
+		return err
+	}
+	ms, err := numberField{name: "time", raw: wire.Time}.int64()
+	if err != nil {
+		return err
+	}
+	tradeID, err := numberField{name: "tradeId", raw: wire.TradeID}.stringValue()
+	if err != nil {
+		return err
+	}
+	r.Time = ms
+	r.TradeID = tradeID
+	return nil
+}

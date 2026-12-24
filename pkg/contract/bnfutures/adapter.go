@@ -21,7 +21,8 @@ const (
 )
 
 // Adapter implements contract.Trader, BatchLimiter, CancelAller, DeadManSwitch,
-// PositionReader, LeverageSetter and AccountReader for Binance USDS-M futures.
+// PositionReader, LeverageSetter, AccountReader and IncomeReader for Binance
+// USDS-M futures.
 type Adapter struct {
 	c *futures.Client
 }
@@ -37,6 +38,7 @@ var (
 	_ contract.PositionReader = (*Adapter)(nil)
 	_ contract.LeverageSetter = (*Adapter)(nil)
 	_ contract.AccountReader  = (*Adapter)(nil)
+	_ contract.IncomeReader   = (*Adapter)(nil)
 )
 
 // accountAsset is the collateral asset AccountReader reports; the venue settles
@@ -403,6 +405,38 @@ func (a *Adapter) Account(ctx context.Context) (contract.Account, error) {
 		Available: sum.AvailableBalance,
 		At:        at,
 	}, nil
+}
+
+// Income lists the venue's income-history rows (realized PnL, fees, funding,
+// settlement) for a symbol and time window. An empty symbol or income type
+// leaves that filter open.
+func (a *Adapter) Income(ctx context.Context, req contract.IncomeRequest) ([]contract.Income, error) {
+	if req.StartMs < 0 || req.EndMs < 0 {
+		return nil, fmt.Errorf("%w: income window %d..%d", contract.ErrInvalid, req.StartMs, req.EndMs)
+	}
+	rows, err := a.c.Income(ctx, futures.IncomeReq{
+		Symbol:     req.Symbol,
+		IncomeType: req.IncomeType,
+		StartMs:    req.StartMs,
+		EndMs:      req.EndMs,
+		Limit:      req.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Income, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contract.Income{
+			Symbol:     r.Symbol,
+			IncomeType: r.IncomeType,
+			Income:     r.Income,
+			Asset:      r.Asset,
+			TimeMs:     r.Time,
+			TradeID:    r.TradeID,
+			Info:       r.Info,
+		})
+	}
+	return out, nil
 }
 
 // SetLeverage sets leverage, then margin mode if mode is set. Binance names

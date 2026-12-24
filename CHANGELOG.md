@@ -6,6 +6,55 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.16.0] — 2026-12-24
+
+The venue's income (settlement) history and the realized PnL of an order-trade update. **Additive**:
+one optional contract interface with two types, one signed read with two payload types on
+`pkg/binance/futures`, one field on `OrderUpdate`, and the capability on both futures adapters. No
+exported symbol is removed or changed and the required `Trader` interface is unchanged, so a consumer
+needs no migration beyond the pin.
+
+### Added
+- `pkg/contract`: optional `IncomeReader` (`Income(ctx, IncomeRequest) ([]Income, error)`) beside
+  `PositionReader` and `AccountReader`, discovered by type assertion. `IncomeRequest{Symbol,
+  IncomeType, StartMs, EndMs, Limit}` and `Income{Symbol, IncomeType, Income, Asset, TimeMs, TradeID,
+  Info}` — amounts stay the venue's decimal strings, `TimeMs` its millisecond stamp.
+- `pkg/binance/futures`: `Client.Income(ctx, IncomeReq)` — signed `GET <prefix>/income`
+  (`/fapi/v1/income` on Binance, `/fapi/v3/income` on Aster) through the same `do` path as the other
+  reads, so HMAC and API-wallet signing, the usage headers and the error taxonomy are the existing
+  ones. Payload types `IncomeReq` and `Income`; `Income` decodes `time` from a JSON number or numeric
+  string and `tradeId` from a string or number, like `Account.updateTime`.
+- `pkg/binance/futures`: `OrderUpdate.RealizedPnl` from the order object's `rp` (present only on
+  `TRADE`; empty when absent).
+- `pkg/aster/futures`: `Income` and `IncomeReq` re-exports.
+- `pkg/contract/bnfutures` and `pkg/contract/asfutures`: `contract.IncomeReader` — the read mapped
+  row for row; a negative start or end is `contract.ErrInvalid` and sends nothing.
+
+### Notes
+- Routes and fields confirmed against the venue docs on 2026-12-24: Binance `GET /fapi/v1/income`
+  and Aster `GET /fapi/v3/income` carry the same parameters (`symbol`, `incomeType`, `startTime`,
+  `endTime`, `limit` default 100 max 1000; weight 30) and the same row fields (`symbol`,
+  `incomeType`, `income`, `asset`, `info`, `time`, `tranId`, `tradeId`). Aster also serves
+  `/fapi/v3/incomePage` (cursor paging with `page`), but the v3 `income` route takes no `page`
+  parameter, so the walk is by time window on both venues.
+- `Limit` is the venue page size: zero or above 1000 sends `limit=1000`. A bounded `StartMs..EndMs`
+  window that comes back as a full page is split in half until every page is short of the limit, so
+  rows sharing a millisecond are not lost at a page seam; a window with no start or end is one
+  request over the venue's default window. Rows are returned in window order.
+
+### In scope, not landed
+- No streaming income feed, no private-trade or position-history read, and no retry policy in the
+  client (it still performs no retries).
+
+### Known limits at cut
+- Unit-proven only: the tests drive an `httptest` server with the venue's documented row shape. No
+  live venue income read was made for this release, so a green unit lane is evidence of the code
+  path, not of the venue.
+- A single millisecond holding at least `Limit` rows is capped by the venue's own page size; no
+  cursor exists on the shared `income` route to read past it.
+- The Aster v3 income read is assumed to answer the documented JSON-number form; the tolerant
+  decode for string-encoded numerics has no live Aster capture behind it.
+
 ## [0.15.1] — 2026-12-16
 
 The account read moves to the venue's own account totals and the leverage-bracket payload decodes on
