@@ -53,10 +53,13 @@ const (
 	mainnetBaseURL = "https://fapi.binance.com"
 	testnetBaseURL = "https://demo-fapi.binance.com"
 
-	defaultAPIPrefix        = "/fapi/v1"
-	defaultPositionRiskPath = "/fapi/v3/positionRisk"
-	defaultRecvWindow       = 5 * time.Second
-	defaultHTTPTimeout      = 10 * time.Second
+	defaultAPIPrefix            = "/fapi/v1"
+	defaultPositionRiskPath     = "/fapi/v3/positionRisk"
+	defaultAccountPath          = "/fapi/v3/account"
+	defaultBalancePath          = "/fapi/v2/balance"
+	defaultLeverageBracketsPath = "/fapi/v1/leverageBracket"
+	defaultRecvWindow           = 5 * time.Second
+	defaultHTTPTimeout          = 10 * time.Second
 )
 
 // AsterSignerLike is the API-wallet request signer an Aster-style venue needs.
@@ -73,8 +76,9 @@ type AsterSignerLike interface {
 
 // Config configures a Client. Network picks a default host; BaseURL overrides
 // it (tests point it at an httptest server). RecvWindow defaults to 5s, HTTP to
-// a 10s timeout, APIPrefix to /fapi/v1 and PositionRiskPath to
-// /fapi/v3/positionRisk. A nil Signer keeps the HMAC path.
+// a 10s timeout, APIPrefix to /fapi/v1, PositionRiskPath to
+// /fapi/v3/positionRisk and AccountPath to /fapi/v3/account. A nil Signer keeps
+// the HMAC path.
 type Config struct {
 	Network    Network
 	BaseURL    string
@@ -86,6 +90,20 @@ type Config struct {
 	// route and APIPrefix does not rewrite it. Default /fapi/v3/positionRisk
 	// (Binance); Aster serves /fapi/v3/positionRisk too.
 	PositionRiskPath string
+	// AccountPath overrides the account route. It is an absolute route and
+	// APIPrefix does not rewrite it. Default /fapi/v3/account (Binance);
+	// Aster folds every collateral asset into
+	// /fapi/v3/accountWithJoinMargin.
+	AccountPath string
+	// BalancePath overrides the balance route. It is an absolute route and
+	// APIPrefix does not rewrite it. Default /fapi/v2/balance (Binance);
+	// Aster serves the same read at /fapi/v3/balance.
+	BalancePath string
+	// LeverageBracketsPath overrides the leverage-bracket route. It is an
+	// absolute route and APIPrefix does not rewrite it. Default
+	// /fapi/v1/leverageBracket (Binance); Aster serves the plural
+	// /fapi/v3/leverageBrackets.
+	LeverageBracketsPath string
 	// Signer replaces the HMAC credential on every signed route. nil is the
 	// Binance path, unchanged.
 	Signer AsterSignerLike
@@ -110,10 +128,13 @@ type Client struct {
 	recvWindow time.Duration
 	http       *http.Client
 
-	apiPrefix        string
-	signer           AsterSignerLike
-	signListenKey    bool
-	positionRiskPath string
+	apiPrefix            string
+	signer               AsterSignerLike
+	signListenKey        bool
+	positionRiskPath     string
+	accountPath          string
+	balancePath          string
+	leverageBracketsPath string
 
 	// timeOffset is server−local in milliseconds, applied to every signed
 	// timestamp. Updated by SyncTime.
@@ -155,10 +176,13 @@ func New(cfg Config) (*Client, error) {
 		recvWindow: recv,
 		http:       hc,
 
-		apiPrefix:        cmp.Or(cfg.APIPrefix, defaultAPIPrefix),
-		signer:           cfg.Signer,
-		signListenKey:    cfg.SignListenKey,
-		positionRiskPath: cmp.Or(cfg.PositionRiskPath, defaultPositionRiskPath),
+		apiPrefix:            cmp.Or(cfg.APIPrefix, defaultAPIPrefix),
+		signer:               cfg.Signer,
+		signListenKey:        cfg.SignListenKey,
+		positionRiskPath:     cmp.Or(cfg.PositionRiskPath, defaultPositionRiskPath),
+		accountPath:          cmp.Or(cfg.AccountPath, defaultAccountPath),
+		balancePath:          cmp.Or(cfg.BalancePath, defaultBalancePath),
+		leverageBracketsPath: cmp.Or(cfg.LeverageBracketsPath, defaultLeverageBracketsPath),
 	}, nil
 }
 

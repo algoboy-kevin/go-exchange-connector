@@ -21,7 +21,8 @@ const (
 )
 
 // Adapter implements contract.Trader, BatchLimiter, CancelAller, DeadManSwitch,
-// PositionReader and LeverageSetter for Binance USDS-M futures.
+// PositionReader, LeverageSetter, AccountReader and IncomeReader for Binance
+// USDS-M futures.
 type Adapter struct {
 	c *futures.Client
 }
@@ -36,7 +37,13 @@ var (
 	_ contract.DeadManSwitch  = (*Adapter)(nil)
 	_ contract.PositionReader = (*Adapter)(nil)
 	_ contract.LeverageSetter = (*Adapter)(nil)
+	_ contract.AccountReader  = (*Adapter)(nil)
+	_ contract.IncomeReader   = (*Adapter)(nil)
 )
+
+// accountAsset is the collateral asset AccountReader reports; the venue settles
+// every USDⓈ-M contract in USDT.
+const accountAsset = "USDT"
 
 // MaxPlaceBatch is 5 on Binance USDS-M (batchOrders).
 func (*Adapter) MaxPlaceBatch() int { return maxPlaceBatch }
@@ -372,6 +379,62 @@ func (a *Adapter) Positions(ctx context.Context, symbol string) ([]contract.Posi
 			continue
 		}
 		out = append(out, contract.Position{Symbol: p.Symbol, Qty: p.PositionAmt, EntryPrice: p.EntryPrice})
+	}
+	return out, nil
+}
+
+// Account reports the venue's own totals as the shared shape: Equity is
+// totalMarginBalance, Available the free balance, At the read's UpdateTime
+// (zero when the venue sends none). Aster shares margin across USDT and USD1,
+// so neither number can come from one asset row.
+func (a *Adapter) Account(ctx context.Context) (contract.Account, error) {
+	sum, err := a.c.Account(ctx)
+	if err != nil {
+		return contract.Account{}, err
+	}
+	if sum.TotalMarginBalance == "" {
+		return contract.Account{}, fmt.Errorf("binance futures: account read carries no totalMarginBalance")
+	}
+	at := time.Time{}
+	if sum.UpdateTime > 0 {
+		at = time.UnixMilli(sum.UpdateTime).UTC()
+	}
+	return contract.Account{
+		Currency:  accountAsset,
+		Equity:    sum.TotalMarginBalance,
+		Available: sum.AvailableBalance,
+		At:        at,
+	}, nil
+}
+
+// Income lists the venue's income-history rows (realized PnL, fees, funding,
+// settlement) for a symbol and time window. An empty symbol or income type
+// leaves that filter open.
+func (a *Adapter) Income(ctx context.Context, req contract.IncomeRequest) ([]contract.Income, error) {
+	if req.StartMs < 0 || req.EndMs < 0 {
+		return nil, fmt.Errorf("%w: income window %d..%d", contract.ErrInvalid, req.StartMs, req.EndMs)
+	}
+	rows, err := a.c.Income(ctx, futures.IncomeReq{
+		Symbol:     req.Symbol,
+		IncomeType: req.IncomeType,
+		StartMs:    req.StartMs,
+		EndMs:      req.EndMs,
+		Limit:      req.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contract.Income, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contract.Income{
+			Symbol:     r.Symbol,
+			IncomeType: r.IncomeType,
+			Income:     r.Income,
+			Asset:      r.Asset,
+			TimeMs:     r.Time,
+			TradeID:    r.TradeID,
+			Info:       r.Info,
+		})
 	}
 	return out, nil
 }

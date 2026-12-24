@@ -49,6 +49,12 @@ type AccountReader interface {
 	Account(ctx context.Context) (Account, error)
 }
 
+// IncomeReader lists venue income rows (realized PnL, fees, funding,
+// settlement). It returns every row in the requested window.
+type IncomeReader interface {
+	Income(ctx context.Context, req IncomeRequest) ([]Income, error)
+}
+
 // LeverageSetter sets leverage and margin mode for one symbol. An empty mode
 // leaves the margin mode unchanged.
 type LeverageSetter interface {

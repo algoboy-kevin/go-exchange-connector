@@ -6,6 +6,154 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.16.0] — 2026-12-24
+
+The venue's income (settlement) history and the realized PnL of an order-trade update. **Additive**:
+one optional contract interface with two types, one signed read with two payload types on
+`pkg/binance/futures`, one field on `OrderUpdate`, and the capability on both futures adapters. No
+exported symbol is removed or changed and the required `Trader` interface is unchanged, so a consumer
+needs no migration beyond the pin.
+
+### Added
+- `pkg/contract`: optional `IncomeReader` (`Income(ctx, IncomeRequest) ([]Income, error)`) beside
+  `PositionReader` and `AccountReader`, discovered by type assertion. `IncomeRequest{Symbol,
+  IncomeType, StartMs, EndMs, Limit}` and `Income{Symbol, IncomeType, Income, Asset, TimeMs, TradeID,
+  Info}` — amounts stay the venue's decimal strings, `TimeMs` its millisecond stamp.
+- `pkg/binance/futures`: `Client.Income(ctx, IncomeReq)` — signed `GET <prefix>/income`
+  (`/fapi/v1/income` on Binance, `/fapi/v3/income` on Aster) through the same `do` path as the other
+  reads, so HMAC and API-wallet signing, the usage headers and the error taxonomy are the existing
+  ones. Payload types `IncomeReq` and `Income`; `Income` decodes `time` from a JSON number or numeric
+  string and `tradeId` from a string or number, like `Account.updateTime`.
+- `pkg/binance/futures`: `OrderUpdate.RealizedPnl` from the order object's `rp` (present only on
+  `TRADE`; empty when absent).
+- `pkg/aster/futures`: `Income` and `IncomeReq` re-exports.
+- `pkg/contract/bnfutures` and `pkg/contract/asfutures`: `contract.IncomeReader` — the read mapped
+  row for row; a negative start or end is `contract.ErrInvalid` and sends nothing.
+
+### Notes
+- Routes and fields confirmed against the venue docs on 2026-12-24: Binance `GET /fapi/v1/income`
+  and Aster `GET /fapi/v3/income` carry the same parameters (`symbol`, `incomeType`, `startTime`,
+  `endTime`, `limit` default 100 max 1000; weight 30) and the same row fields (`symbol`,
+  `incomeType`, `income`, `asset`, `info`, `time`, `tranId`, `tradeId`). Aster also serves
+  `/fapi/v3/incomePage` (cursor paging with `page`), but the v3 `income` route takes no `page`
+  parameter, so the walk is by time window on both venues.
+- `Limit` is the venue page size: zero or above 1000 sends `limit=1000`. A bounded `StartMs..EndMs`
+  window that comes back as a full page is split in half until every page is short of the limit, so
+  rows sharing a millisecond are not lost at a page seam; a window with no start or end is one
+  request over the venue's default window. Rows are returned in window order.
+
+### In scope, not landed
+- No streaming income feed, no private-trade or position-history read, and no retry policy in the
+  client (it still performs no retries).
+
+### Known limits at cut
+- Unit-proven only: the tests drive an `httptest` server with the venue's documented row shape. No
+  live venue income read was made for this release, so a green unit lane is evidence of the code
+  path, not of the venue.
+- A single millisecond holding at least `Limit` rows is capped by the venue's own page size; no
+  cursor exists on the shared `income` route to read past it.
+- The Aster v3 income read is assumed to answer the documented JSON-number form; the tolerant
+  decode for string-encoded numerics has no live Aster capture behind it.
+
+## [0.15.1] — 2026-12-16
+
+The account read moves to the venue's own account totals and the leverage-bracket payload decodes on
+both venues. **Additive on the API surface, one behaviour change on `contract.AccountReader`** (see
+*Changed*): one `Client` read and its two payload types on `pkg/binance/futures`, one `Config`
+override, one absolute route on the Aster profile. No exported symbol is removed and no signature
+changes.
+
+### Added
+- `pkg/binance/futures`: `Client.Account` (`GET /fapi/v3/account` — signed, parameterless) returning
+  `Account` (`totalWalletBalance`, `totalMarginBalance`, `availableBalance`, `assets[]`, `updateTime`)
+  and `AccountAsset` (`asset`, `walletBalance`, `availableBalance`, `marginBalance`,
+  `unrealizedProfit`, `marginAvailable`). Amounts stay the venue's decimal strings; `updateTime` is
+  milliseconds.
+- `Config.AccountPath` (default `/fapi/v3/account`) — an absolute route that `APIPrefix` does not
+  rewrite, the same seam `PositionRiskPath` and `BalancePath` use.
+- `pkg/aster/futures`: `AccountPath = "/fapi/v3/accountWithJoinMargin"`, wired into `New`, and the
+  `Account` / `AccountAsset` re-exports.
+
+### Fixed
+- `BracketTier` decodes Aster's `/fapi/v3/leverageBrackets` answer. Aster sends every number as a JSON
+  string (`{"bracket":"1","initialLeverage":"5","notionalCap":"500000",…}`), so `LeverageBrackets` on
+  the Aster profile failed every time with `json: cannot unmarshal string into Go struct field
+  BracketTier.brackets.bracket of type int`. `BracketTier` now carries its own `UnmarshalJSON` that
+  accepts JSON numbers (Binance) and numeric strings (Aster), keeps the typed `int`/`float64` fields so
+  no caller changes, and fails on a value that is neither. An absent or `null` field still reads as
+  zero, as before.
+- `Account` accepts `updateTime` in either wire form for the same reason: the v3 account routes
+  string-encode numerics on Aster.
+
+### Changed
+- `contract.AccountReader` on `pkg/contract/bnfutures` and `pkg/contract/asfutures` now maps
+  `Equity = totalMarginBalance` and `Available = availableBalance` from the account read, instead of
+  the USDT row of the balance read. **Migration line for consumers:** `Equity` was the USDT wallet
+  balance and is now the venue's own account total — wallet balance after unrealised PnL on Binance
+  USDⓈ-M, and on Aster the join-margin total that folds every collateral asset, so a wallet holding
+  its collateral in USD1 no longer reads `Equity = 0` while `availableBalance` is non-zero. A read
+  that carries no `totalMarginBalance` is an error rather than a zero-value `contract.Account`.
+- `pkg/aster/futures.New` points the account read at `/fapi/v3/accountWithJoinMargin`. The
+  non-join-margin `/fapi/v3/account` reports the USDT wallet alone.
+
+### Measured
+- Live signed reads on one Aster account at connector `0.15.0` (recorded on the probe card): the USDT
+  balance row `0.00000000`, the USD1 row `101.00000000`, `/fapi/v3/account` `totalMarginBalance=0`,
+  and `/fapi/v3/accountWithJoinMargin` `totalWalletBalance=99.84307328`
+  `totalMarginBalance=99.84307328` `availableBalance=99.96354234`.
+
+### Known limits at cut
+- The two Aster account fixtures (`testdata/aster_leverage_brackets.json`,
+  `testdata/aster_account_join_margin.json`) are transcribed from that recorded read, not byte
+  captures: they carry the values the read reported and omit the fields it did not, as
+  `testdata/SOURCES.md` states.
+- Unit-proven only: the tests drive an `httptest` server and recover the Aster API wallet from the
+  signed wire string. No live venue read was made for this release.
+- The Aster recorded read has `totalWalletBalance == totalMarginBalance`, so on the Aster fixture the
+  `Equity = totalMarginBalance` mapping cannot be told apart from `Equity = totalWalletBalance`; the
+  Binance fixture, whose two totals differ, is what discriminates it.
+
+## [0.15.0] — 2026-12-16
+
+Signed account reads on both futures profiles. **Additive**: two methods and three payload types on
+`pkg/binance/futures`, two absolute-route `Config` overrides, and `contract.AccountReader` satisfied by
+`pkg/contract/bnfutures` and `pkg/contract/asfutures`. No exported symbol is removed or changed, so a
+consumer needs no migration beyond the `replace` it already carries.
+
+### Added
+- `pkg/binance/futures`: `Client.Balance` (`GET /fapi/v2/balance`) and `Client.LeverageBrackets`
+  (`GET /fapi/v1/leverageBracket`) — signed, parameterless, issued through the same `do` path as every
+  other authenticated read, so an API-wallet signer signs them and an HMAC credential signs them
+  unchanged. Payload types `Balance` (decimals as strings, `UpdateTime` in milliseconds), `Bracket` and
+  `BracketTier` (bracket numbers stay numeric, as the venue sends them).
+- `Config.BalancePath` (default `/fapi/v2/balance`) and `Config.LeverageBracketsPath` (default
+  `/fapi/v1/leverageBracket`): absolute routes that `APIPrefix` does not rewrite, the same seam
+  `PositionRiskPath` already uses. The balance read is v2 while the API prefix is v1, and Aster serves
+  these two reads at `/fapi/v3/balance` (weight 5) and `/fapi/v3/leverageBrackets` (weight 1), so neither
+  call could be derived from the prefix.
+- `pkg/aster/futures`: `BalancePath` and `LeverageBracketsPath` constants, the `Balance`, `Bracket` and
+  `BracketTier` re-exports, and both paths wired into `New`.
+- `pkg/contract/bnfutures` and `pkg/contract/asfutures`: `contract.AccountReader` —
+  `Account(ctx) (contract.Account, error)` reads the USDT row and reports wallet balance as `Equity`,
+  available balance as `Available`, the row's `updateTime` as `At` (zero time when the venue sends none),
+  and an error when the read carries no USDT row.
+
+### Changed
+- A consumer reads an account with one call on Hyperliquid, Binance USDⓈ-M futures and Aster perps:
+  `contract.AccountReader` returns `contract.Account{Currency, Equity, Available, At}` on all three.
+
+### In scope, not landed
+- `LeverageBrackets` stays native-only — there is no `pkg/contract` bracket interface in this release.
+  `pkg/contract/types.go:5-6` keeps native payloads reachable for venue-only features, and Hyperliquid
+  has no uniform signed `{notionalCap, notionalFloor, maintMarginRatio, cum}` table to map onto: its
+  `meta.marginTables` can be empty on a HIP-3 dex (e.g. `xyz`) and `meta` is unsigned market metadata,
+  not a signed account bracket endpoint.
+
+### Known limits at cut
+- Both reads are unit-proven only: the tests drive an `httptest` server with the venue's recorded
+  payloads and recover the Aster API wallet from the signed wire string. No live venue read was run for
+  this release, so a green unit lane is evidence of the code path, not of the venue.
+
 ## [0.14.0] — 2026-12-16
 
 Aster perps move to the venue's v3 API-wallet authentication. **Additive** for every existing

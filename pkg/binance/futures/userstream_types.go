@@ -23,6 +23,7 @@ type OrderTradeUpdate struct {
 // ExecType (x) is NEW, TRADE, CANCELED, EXPIRED, CALCULATED or AMENDMENT;
 // Status (X) is the order status. LastQty/CumQty/LastPrice are zero/empty on
 // non-fill executions; Commission/CommissionAsset are set on TRADE;
+// RealizedPnl (rp) is the fill's realized PnL, present only on TRADE;
 // ExpiryReason (er) is present on EXPIRED.
 type OrderUpdate struct {
 	Symbol          string `json:"s"`  // symbol
@@ -45,6 +46,7 @@ type OrderUpdate struct {
 	Maker           bool   `json:"m"`  // the fill was the maker
 	ReduceOnly      bool   `json:"R"`  // reduce-only order
 	PositionSide    string `json:"ps"` // BOTH / LONG / SHORT
+	RealizedPnl     string `json:"rp"` // realized PnL of the fill, on TRADE
 	ExpiryReason    string `json:"er"` // present on EXPIRED
 
 	// OrderTime is the venue's order-trade time ("T" inside the order object).

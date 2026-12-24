@@ -111,6 +111,31 @@ type Account struct {
 	At        time.Time
 }
 
+// IncomeRequest selects income-history rows. Empty Symbol or IncomeType leaves
+// that filter open; zero StartMs or EndMs leaves the venue's default window.
+// Limit is the venue page size: zero or above the venue maximum uses the
+// maximum.
+type IncomeRequest struct {
+	Symbol     string
+	IncomeType string
+	StartMs    int64
+	EndMs      int64
+	Limit      int
+}
+
+// Income is one venue income (settlement) row. Income is the signed decimal
+// amount the venue sent; TimeMs is the venue's millisecond stamp; TradeID and
+// Info are empty when the venue sends none.
+type Income struct {
+	Symbol     string
+	IncomeType string
+	Income     string
+	Asset      string
+	TimeMs     int64
+	TradeID    string
+	Info       string
+}
+
 // MarginMode is cross or isolated margin.
 type MarginMode string
 

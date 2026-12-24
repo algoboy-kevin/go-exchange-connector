@@ -95,4 +95,7 @@ func TestOptionalCapabilityByAssertion(t *testing.T) {
 	if _, ok := tr.(DeadManSwitch); ok {
 		t.Error("fake does not implement DeadManSwitch, assertion must fail")
 	}
+	if _, ok := tr.(IncomeReader); ok {
+		t.Error("fake does not implement Income, assertion must fail")
+	}
 }

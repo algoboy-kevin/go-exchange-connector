@@ -1,0 +1,66 @@
+id: R18
+title: "The connector reads the venue's income history and the realized PnL of an order-trade update"
+statement: >-
+  Given a symbol and time window, when the caller asks for income rows, then the connector reads the
+  venue's income history (signed GET, paginated by time window) and returns each row's type, amount,
+  asset, time, trade id and info verbatim, and an ORDER_TRADE_UPDATE decodes the order's realized PnL
+  (`rp`) when the venue sends one and leaves it empty when absent; both surfaces are optional, so an
+  adapter that offers them is discovered by type assertion and the required Trader interface is
+  unchanged.
+rationale: >-
+  gmd's delisting/settlement lifecycle (go-mm-driver issue #260, R53.5/R53.7, S52 §5/§7) books a
+  settled position from the venue's own record. On 2026-12-23 Aster moved FUTUUSDT, ACNUSD1 and
+  GPROUSD1 to SETTLING and settled the positions to zero at the venue while the OMS kept the qty, so
+  without an income read there is no settlement price, fee or realized PnL to book; and
+  ORDER_TRADE_UPDATE carries `rp` while OrderUpdate dropped it, so `realized_pnl_venue` stayed empty
+  on fills. Confirmed against the venue docs on 2026-12-24: Binance `GET /fapi/v1/income` and Aster
+  `GET /fapi/v3/income` share the parameters (symbol, incomeType, startTime, endTime, limit default
+  100 max 1000) and the row shape (symbol, incomeType, income, asset, info, time, tranId, tradeId);
+  Aster's `/fapi/v3/incomePage` is the cursor variant, but the v3 `income` route is the shared one
+  and takes no `page` parameter, so the walk is by time window on both venues.
+priority: must
+phase: "0.16.0"
+state: done
+features: [F6]
+needs: []
+blocked: false
+criteria:
+  - id: R18.1
+    text: "an income read returns the venue's rows for a symbol and time window: type, amount, asset, time, trade id and info verbatim, never through float64"
+    state: passed
+    evidence: '"if rows[0] != want {" -- pkg/binance/futures/income_test.go:96'
+    evidence_level: unit
+  - id: R18.2
+    text: "a time window holding more rows than one venue page is walked by narrowing the window until every page is complete, with no row lost at a shared millisecond boundary"
+    state: passed
+    evidence: '"if len(got) != len(rows) {" -- pkg/binance/futures/income_test.go:227'
+    evidence_level: unit
+  - id: R18.3
+    text: "an ORDER_TRADE_UPDATE TRADE carries the order's realized PnL (`rp`), and a non-TRADE frame or one without `rp` leaves it empty"
+    state: passed
+    evidence: '"if got[0].Order.RealizedPnl != "-0.91539999" {" -- pkg/binance/futures/userstream_test.go:410'
+    evidence_level: unit
+  - id: R18.4
+    text: "the income read is an optional contract capability: bnfutures and asfutures satisfy IncomeReader and a Trader that does not implement it fails the assertion"
+    state: passed
+    evidence: '"if _, ok := tr.(IncomeReader); ok {" -- pkg/contract/contract_test.go:98'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  `contract.IncomeReader` (`Income(ctx, IncomeRequest) ([]Income, error)`) is
+  optional beside `PositionReader` and `AccountReader`. `IncomeRequest` carries
+  `Symbol`, `IncomeType`, `StartMs`, `EndMs` and `Limit`; `Income` carries
+  `Symbol`, `IncomeType`, `Income`, `Asset`, `TimeMs`, `TradeID` and `Info`.
+
+  `pkg/binance/futures.Client.Income(ctx, IncomeReq)` signs
+  `<APIPrefix>/income` (`/fapi/v1/income` on Binance, `/fapi/v3/income` on
+  Aster) and pages by time window; `Limit` is the venue page size (zero or above
+  the venue maximum uses the maximum). `OrderUpdate` gains `RealizedPnl` from
+  `rp`. `bnfutures` and `asfutures` map the read onto the contract shapes.
+
+  ## Acceptance
+
+  A mock-client test over the signed route, query and rows; a paginated-window
+  test; an ORDER_TRADE_UPDATE fixture with and without `rp`; and a contract
+  assertion test for the optional capability.

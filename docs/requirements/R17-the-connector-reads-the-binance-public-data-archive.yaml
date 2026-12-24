@@ -1,0 +1,63 @@
+id: R17
+title: "The connector reads the Binance public-data archive (monthly/daily klines)"
+statement: >-
+  Given a symbol, interval and period set, when the caller asks for archived klines, then the connector
+  fetches the Binance public-data zip files (futures UM and spot) with bounded concurrency and returns one
+  row per calendar day — the UTC date and the close as an exact decimal string — deriving the timestamp
+  unit from each row's own magnitude, detecting the header per file, and reporting a month the venue never
+  published as missing rather than as an error.
+rationale: >-
+  gmb (the portfolio attributes service) needs adjusted daily closes back 60+ days; its rules forbid a
+  hand-rolled venue endpoint (gmb AGENTS.md "never hand-roll", S7, R11/R12.4), so the archive reader is a
+  connector surface, not a gmb client. Measured from data.binance.vision on 2026-12-16 (50 real downloads):
+  every file is 12 columns on both venues (`count` at 9, `ignore` at 12 — the "futures trailing count
+  column" premise is false); a header row exists on futures UM from 2022-01 only and never on spot; spot
+  `open_time` is milliseconds until 2024-12-31 and microseconds from 2025-01-01 while futures stay
+  milliseconds; the close decimal scale differs by venue (futures `84829.60`, spot `84880.05000000`), so
+  passing it through verbatim is the only lossless option; a not-published month is HTTP 404 with an S3
+  `NoSuchKey` body, indistinguishable from an unknown symbol.
+priority: must
+phase: "0.16.0"
+state: draft
+features: [F1]
+needs: []
+blocked: false
+criteria:
+  - id: R17.1
+    text: "a monthly or daily kline archive file yields one row per calendar day: the UTC date (YYYY-MM-DD) and the close as an exact decimal string, never through float64"
+    state: passed
+    evidence: '"assertContiguousUTCThrough(t, file.Closes, tc.name)" -- pkg/binance/archive/archive_test.go:191'
+    evidence_level: unit
+  - id: R17.2
+    text: "the timestamp unit is derived from each row's own open_time magnitude (13 digits -> ms, 16 -> us), so a 2025 spot row and a futures row both land on the right UTC day"
+    state: passed
+    evidence: '"{"one file, both magnitudes", []string{millisecondRow, microsecondRow}," -- pkg/binance/archive/klines_test.go:65'
+    evidence_level: unit
+  - id: R17.3
+    text: "a header row is detected per file and columns are read by position (12 columns, count at 9, ignore at 12) on both futures UM and spot"
+    state: passed
+    evidence: '"if closes[0].Close != fields[closeIndex] {" -- pkg/binance/archive/klines_test.go:139'
+    evidence_level: unit
+  - id: R17.4
+    text: "a month the venue never published (HTTP 404 NoSuchKey) is reported as missing per symbol/interval/month, distinct from an empty published file, and never as a transport error"
+    state: passed
+    evidence: '"if !absent.Missing {" -- pkg/binance/archive/archive_test.go:281'
+    evidence_level: unit
+  - id: R17.5
+    text: "one call walks a symbol/interval/period set with bounded concurrency and reports per file: symbol, interval, year-month and row count"
+    state: passed
+    evidence: '"if got := probe.peak(); got != bound {" -- pkg/binance/archive/archive_test.go:368'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  `archive.Monthly(ctx, Request)` / `archive.Daily(...)` (name up to the implementer) fetch
+  `https://data.binance.vision/data/{futures/um,spot}/{monthly,daily}/klines/<SYMBOL>/<INTERVAL>/...zip`
+  for a set of symbols and periods, unzip in memory, and return rows of `{date, close}` plus per-file
+  facts.
+
+  ## Acceptance
+
+  A table test built from committed fixture rows of both venues/vintages (pre- and post-2022 header,
+  ms and us timestamps, a 404 month), a bounded-concurrency walk over several symbols, and no `float64`
+  on the close path.
