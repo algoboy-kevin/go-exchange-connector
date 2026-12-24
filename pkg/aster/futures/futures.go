@@ -16,6 +16,9 @@
 //   - account reads: GET /fapi/v3/balance, GET /fapi/v3/accountWithJoinMargin
 //     (the join-margin account: the USDT wallet alone under-reports a wallet
 //     holding collateral in another asset) and GET /fapi/v3/leverageBrackets;
+//   - income history: GET /fapi/v3/income with the Binance /fapi/v1/income
+//     parameters and row fields; /fapi/v3/incomePage is the cursor variant and
+//     is not used, so the read pages by time window on both venues;
 //   - user stream: wss://fstream.asterdex.com/ws/<listenKey>, no events filter,
 //     and the listen key lifecycle is signed like any other v3 route;
 //   - no testnet is documented, so there is no Network option;
@@ -69,6 +72,8 @@ type (
 	Account           = bn.Account
 	AccountAsset      = bn.AccountAsset
 	Balance           = bn.Balance
+	Income            = bn.Income
+	IncomeReq         = bn.IncomeReq
 	Bracket           = bn.Bracket
 	BracketTier       = bn.BracketTier
 	APIError          = bn.APIError

@@ -380,6 +380,47 @@ func TestUserStreamOrderTradeUpdateFixtures(t *testing.T) {
 	}
 }
 
+// TestUserStreamOrderTradeUpdateRealizedPnl decodes the order object's rp on a
+// TRADE frame and leaves RealizedPnl empty on a frame that carries none.
+func TestUserStreamOrderTradeUpdateRealizedPnl(t *testing.T) {
+	u := newDecodeStream(t)
+
+	var mu sync.Mutex
+	var got []OrderTradeUpdate
+	u.SetOnOrderUpdate(func(ev OrderTradeUpdate) {
+		mu.Lock()
+		got = append(got, ev)
+		mu.Unlock()
+	})
+
+	frames := []string{
+		`{"e":"ORDER_TRADE_UPDATE","T":1568879465656,"E":1568879465655,"o":{"s":"FUTUUSDT","c":"SETTLE-1","S":"SELL","o":"LIMIT","f":"GTC","q":"26","p":"0.0","ap":"0.0","x":"TRADE","X":"FILLED","i":1002,"l":"26","z":"26","L":"0.91539999","n":"0.00120000","N":"USDT","t":987654321,"T":1568879465656,"m":false,"R":true,"ps":"BOTH","rp":"-0.91539999"}}`,
+		`{"e":"ORDER_TRADE_UPDATE","T":1568879465660,"E":1568879465659,"o":{"s":"FUTUUSDT","c":"SETTLE-2","S":"SELL","o":"LIMIT","f":"GTC","q":"26","p":"0.0","ap":"0.0","x":"TRADE","X":"FILLED","i":1003,"l":"26","z":"26","L":"0.91539999","n":"0.00120000","N":"USDT","t":987654322,"T":1568879465660,"m":false,"R":true,"ps":"BOTH"}}`,
+		`{"e":"ORDER_TRADE_UPDATE","T":1568879465661,"E":1568879465660,"o":{"s":"FUTUUSDT","c":"SETTLE-3","S":"BUY","o":"LIMIT","f":"GTC","q":"1","p":"1.0","ap":"0","x":"NEW","X":"NEW","i":1004,"l":"0","z":"0","L":"0","n":"0","N":"","t":-1,"m":false,"R":false,"ps":"BOTH"}}`,
+	}
+	for _, f := range frames {
+		u.handleMessage([]byte(f))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 3 {
+		t.Fatalf("decoded %d order updates, want 3 (lastErr=%q)", len(got), u.Stats().LastError)
+	}
+	if got[0].Order.RealizedPnl != "-0.91539999" {
+		t.Errorf("TRADE with rp: RealizedPnl = %q, want -0.91539999", got[0].Order.RealizedPnl)
+	}
+	if got[0].Order.ExecType != "TRADE" || got[0].Order.Commission != "0.00120000" {
+		t.Errorf("TRADE with rp: order = %+v, want the trade fields intact", got[0].Order)
+	}
+	if got[1].Order.RealizedPnl != "" {
+		t.Errorf("TRADE without rp: RealizedPnl = %q, want empty", got[1].Order.RealizedPnl)
+	}
+	if got[2].Order.RealizedPnl != "" {
+		t.Errorf("NEW: RealizedPnl = %q, want empty", got[2].Order.RealizedPnl)
+	}
+}
+
 // TestUserStreamAccountUpdate decodes an ACCOUNT_UPDATE with balances and
 // positions.
 func TestUserStreamAccountUpdate(t *testing.T) {

@@ -27,19 +27,23 @@ blocked: false
 criteria:
   - id: R18.1
     text: "an income read returns the venue's rows for a symbol and time window: type, amount, asset, time, trade id and info verbatim, never through float64"
-    state: not_run
+    state: passed
+    evidence: '"if rows[0] != want {" -- pkg/binance/futures/income_test.go:96'
     evidence_level: unit
   - id: R18.2
     text: "a time window holding more rows than one venue page is walked by narrowing the window until every page is complete, with no row lost at a shared millisecond boundary"
-    state: not_run
+    state: passed
+    evidence: '"if len(got) != len(rows) {" -- pkg/binance/futures/income_test.go:227'
     evidence_level: unit
   - id: R18.3
     text: "an ORDER_TRADE_UPDATE TRADE carries the order's realized PnL (`rp`), and a non-TRADE frame or one without `rp` leaves it empty"
-    state: not_run
+    state: passed
+    evidence: '"if got[0].Order.RealizedPnl != "-0.91539999" {" -- pkg/binance/futures/userstream_test.go:410'
     evidence_level: unit
   - id: R18.4
     text: "the income read is an optional contract capability: bnfutures and asfutures satisfy IncomeReader and a Trader that does not implement it fails the assertion"
-    state: not_run
+    state: passed
+    evidence: '"if _, ok := tr.(IncomeReader); ok {" -- pkg/contract/contract_test.go:98'
     evidence_level: unit
 body: |
   ## Statement

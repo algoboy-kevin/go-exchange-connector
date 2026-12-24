@@ -23,6 +23,7 @@ var (
 	_ contract.PositionReader = (*Adapter)(nil)
 	_ contract.LeverageSetter = (*Adapter)(nil)
 	_ contract.AccountReader  = (*Adapter)(nil)
+	_ contract.IncomeReader   = (*Adapter)(nil)
 )
 
 // New wraps a configured Aster futures client.
