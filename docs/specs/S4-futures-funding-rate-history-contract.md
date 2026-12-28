@@ -3,7 +3,7 @@ id: S4
 title: "futures funding-rate history contract"
 summary: "GET /fapi/v1/fundingRate on the shared futures client: request bounds, response shape, the HTTP-200 error envelope, pagination, weight and the live Aster observations."
 state: approved
-requirements: ['R20']
+requirements: ['R20', 'R21']
 needs: []
 paths: ['pkg/binance/futures/', 'pkg/aster/futures/']
 blocked: false
@@ -40,10 +40,14 @@ decoded into `FundingRate{Symbol string; FundingTime int64; FundingRate string}`
 - `fundingRate` is a JSON string — kept as the exact decimal string, never float64.
 - `symbol` is a JSON string.
 
-The decode is strict: a row must carry exactly the keys `symbol`, `fundingTime` and `fundingRate`
-(an unknown key or a wrong-case key fails), `fundingTime` must be a JSON integer, and `fundingRate`
-must be a JSON string matching a decimal literal and parsing to a finite value — `"NaN"`, `"Inf"`,
-an overflowing exponent, a hex float, an empty string or a JSON number are refused. An unknown
+The decode is strict on the required keys and on unknown keys (amended 2026-12-28, R21): a row must
+carry `symbol`, `fundingTime` and `fundingRate` with their exact types, and the venue's optional
+keys — Binance's `markPrice` and `rateType` (live probe 2026-12-28:
+`{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":"Regular"}`)
+— are accepted; any other key or a wrong-case key fails. `fundingTime` must be a JSON integer, and
+`fundingRate` must be a JSON string matching a decimal literal and parsing to a finite value —
+`"NaN"`, `"Inf"`, an overflowing exponent, a hex float, an empty string or a JSON number are
+refused. An unknown
 symbol returns `[]` (empty result, not an error); a `null` body is refused.
 
 ### Error envelope on HTTP 200
