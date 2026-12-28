@@ -6,6 +6,18 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.18.1] — 2026-12-28
+
+Fix: the funding-rate history decode accepts Binance's live payload (GEC-R21, F9, S4). Binance's
+`GET /fapi/v1/fundingRate` rows also carry `markPrice` and `rateType`, which the strict decode
+refused (`unexpected key "markPrice"`), so `FundingRateHistory` failed on the Binance venue.
+
+### Fixed
+- `pkg/binance/futures`: `FundingRate` gains optional `MarkPrice` and `RateType` (type-checked when
+  present, empty when the venue omits them); the three required keys keep their exact types and any
+  key beyond the five is still refused. Fixture-backed tests for the Binance row and the Aster
+  three-key row; S4 §Response records the live Binance shape.
+
 ## [0.18.0] — 2026-12-28
 
 Funding-rate history on the shared Binance USD-M client (the Aster profile inherits it): `GET
