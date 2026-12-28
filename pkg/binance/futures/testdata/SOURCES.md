@@ -19,6 +19,12 @@ Captured `2026-12-13T07:27Z` with plain unauthenticated `GET` (no key, no order,
 | `aster_ticker24h.json` | `GET /fapi/v1/ticker/24hr` (all symbols) | `https://fapi.asterdex.com` |
 | `aster_book_ticker.json` | `GET /fapi/v1/ticker/bookTicker` (all symbols) | `https://fapi.asterdex.com` |
 | `aster_premium_index.json` | `GET /fapi/v1/premiumIndex` (all symbols) | `https://fapi.asterdex.com` |
+| `aster_klines_btcusdt.json` | `GET /fapi/v1/klines?symbol=BTCUSDT&interval=1d&limit=3` | `https://fapi.asterdex.com` |
+| `aster_klines_tslausdt.json` | `GET /fapi/v1/klines?symbol=TSLAUSDT&interval=1d&limit=3` | `https://fapi.asterdex.com` |
+
+The two klines files are the complete response bodies of the 2026-12-28T07:59Z capture, three
+12-column bars each, kept byte-for-byte. The `X-MBX-USED-WEIGHT-1M` observation of the same shell
+is recorded in `docs/specs/S3-futures-rest-klines-contract.md`.
 
 The all-symbols answers hold 826 (Binance) and 647 / 586 / 769 (Aster) entries. Each
 file here keeps the `BTCUSDT`, `ETHUSDT` and `SOLUSDT` entries of that capture — the
@@ -59,3 +65,8 @@ document, the weight annotations the public docs print):
 | `/fapi/v1/ticker/24hr` | 1 | 40 |
 | `/fapi/v1/ticker/bookTicker` | 2 | 5 |
 | `/fapi/v1/premiumIndex` | 1 | 10 |
+
+`/fapi/v1/klines` is weighted by `limit`: `[1,100)` 1, `[100,500)` 2, `[500,1000]` 5, `>1000` 10
+(Binance USDⓈ-M market-data docs). Aster matched the bands live on 2026-12-28 (deltas of
+`X-MBX-USED-WEIGHT-1M` per call: 3 -> 1, 99 -> 1, 100 -> 2, 120 -> 2, 121 -> 2, 499 -> 2, 500 -> 5);
+the observation is recorded in `docs/specs/S3-futures-rest-klines-contract.md`.
