@@ -1,0 +1,55 @@
+id: R21
+title: "the funding-rate history decode accepts the venue payload shapes"
+statement: >-
+  Given a live funding-rate history response from Binance or Aster, when the client decodes it, then
+  the three required keys (symbol, fundingTime, fundingRate) are still required with their exact
+  types and strictness, and the venue's optional keys (Binance's markPrice and rateType) are
+  accepted; any other unknown key is still refused.
+rationale: >-
+  gec v0.18.0 (GEC-R20) decodes FundingRate strictly to symbol/fundingTime/fundingRate. Live probe
+  2026-12-28 on Binance: GET /fapi/v1/fundingRate returns
+  {"symbol","fundingTime","fundingRate","markPrice","rateType"} - the decoder fails with
+  `unexpected key "markPrice"`, so go-market-beta R25.1 cannot measure Funding7dAPR for the 10
+  Binance listings of the aster-klines assets (34 Aster rows measure live).
+priority: must
+phase: "0.18.1"
+state: done
+features: ['F9']
+needs: []
+blocked: false
+criteria:
+  - id: R21.1
+    text: >-
+      Given a Binance funding-rate history row carrying markPrice and rateType (a live fixture),
+      then the decode succeeds and the row carries symbol, fundingTime and the exact fundingRate
+      string; given an Aster row with only the three keys, then the decode succeeds.
+    state: passed
+    evidence: '"if got[i] != tc.want[i] {" -- pkg/binance/futures/funding_test.go:422'
+    evidence_level: unit
+  - id: R21.2
+    text: >-
+      Given a row missing a required key, a wrong-typed value, or an unknown key beyond the five
+      (symbol, fundingTime, fundingRate, markPrice, rateType), then the decode still fails.
+    state: passed
+    evidence: '"t.Fatal("expected a decode error")" -- pkg/binance/futures/funding_test.go:454'
+    evidence_level: unit
+  - id: R21.3
+    text: >-
+      Given S4, then it records the live Binance payload shape and the accepted key set.
+    state: passed
+    evidence: '"`{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":"Regular"}`" -- docs/specs/S4-futures-funding-rate-history-contract.md:37'
+    evidence_level: production
+body: |
+  ## Statement
+
+  The funding-rate history decode accepts the venue's optional keys (Binance markPrice, rateType)
+  while keeping strictness on the three required keys and on unknown keys.
+
+  ## Rationale
+
+  gec v0.18.0's strict decode fails on the live Binance payload; gmb R25.1 needs both venues.
+
+  ## Acceptance
+
+  Fixture-backed tests for the Binance shape and the Aster shape; refusals for missing/wrong-type/
+  unknown keys; S4 updated.

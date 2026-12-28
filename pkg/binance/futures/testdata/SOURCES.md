@@ -33,7 +33,8 @@ byte-for-byte: three settlement rows and, for `limit=1001`, the venue's HTTP 200
 (`content-length` 230 and 105). A 1000-row page of the same capture carried the keys `symbol`,
 `fundingTime` and `fundingRate` on every row; the endpoint sent no `X-MBX-USED-WEIGHT-1M` header
 while `/fapi/v1/klines` on the same host did. The contract is
-`docs/specs/S4-futures-funding-rate-history-contract.md`.
+`docs/specs/S4-futures-funding-rate-history-contract.md`. The Binance funding-rate fixture is
+transcribed rather than a byte capture; see below.
 
 The all-symbols answers hold 826 (Binance) and 647 / 586 / 769 (Aster) entries. Each
 file here keeps the `BTCUSDT`, `ETHUSDT` and `SOLUSDT` entries of that capture — the
@@ -56,6 +57,7 @@ invented.
 | --- | --- | --- |
 | `aster_leverage_brackets.json` | `GET /fapi/v3/leverageBrackets` | the `SUSHIUSDT` tier the card quotes, every number as a JSON string (the wire form that broke `BracketTier`) |
 | `aster_account_join_margin.json` | `GET /fapi/v3/accountWithJoinMargin` | the three totals the card quotes, plus the `USDT` and `USD1` rows as `GET /fapi/v3/balance` reported them in the same run |
+| `binance_funding_rate_ctusdt.json` | `GET /fapi/v1/fundingRate?symbol=CTUSDT&startTime=<now-7d>&endTime=<now>&limit=1000` | the one `CTUSDT` row the live Binance probe on gmb card `t_33a1fd26` (gms-mvp box, `ap-northeast-1`, 2026-12-28) quoted, five keys including `markPrice` and `rateType`; the full page was not kept |
 
 ## Synthetic
 

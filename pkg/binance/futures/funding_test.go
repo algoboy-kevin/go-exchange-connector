@@ -376,3 +376,83 @@ func TestFundingRateHistoryLimits(t *testing.T) {
 		t.Errorf("FundingRateHistoryDefaultLimit = %d, want 100", FundingRateHistoryDefaultLimit)
 	}
 }
+
+func TestFundingRateHistoryDecodesBothVenueFixtures(t *testing.T) {
+	cases := []struct {
+		name    string
+		fixture string
+		req     FundingRateHistoryRequest
+		want    []FundingRate
+	}{
+		{
+			name:    "binance five-key row",
+			fixture: "binance_funding_rate_ctusdt.json",
+			req:     FundingRateHistoryRequest{Symbol: "CTUSDT", Limit: 1000},
+			want: []FundingRate{{
+				Symbol:      "CTUSDT",
+				FundingTime: 1797868800000,
+				FundingRate: "0.00029054",
+				MarkPrice:   "0.14779000",
+				RateType:    "Regular",
+			}},
+		},
+		{
+			name:    "aster three-key rows",
+			fixture: "aster_funding_rate_btcusdt.json",
+			req:     FundingRateHistoryRequest{Symbol: "BTCUSDT", Limit: 3},
+			want: []FundingRate{
+				{Symbol: "BTCUSDT", FundingTime: 1798387200000, FundingRate: "-0.00002792"},
+				{Symbol: "BTCUSDT", FundingTime: 1798416000001, FundingRate: "0.00003200"},
+				{Symbol: "BTCUSDT", FundingTime: 1798444800000, FundingRate: "0.00002491"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := spyClient(t, bulkFixture(t, tc.fixture))
+
+			got, err := c.FundingRateHistory(context.Background(), tc.req)
+			if err != nil {
+				t.Fatalf("FundingRateHistory: %v", err)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("rows = %d, want %d", len(got), len(tc.want))
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Errorf("row %d = %+v, want %+v", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestFundingRateHistoryRefusesRowsOutsideTheFiveKeyShape(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"symbol missing", `[{"fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":"Regular"}]`},
+		{"fundingTime as a string", `[{"symbol":"CTUSDT","fundingTime":"1797868800000","fundingRate":"0.00029054","markPrice":"0.14779000","rateType":"Regular"}]`},
+		{"fundingRate as a number", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":0.00029054,"markPrice":"0.14779000","rateType":"Regular"}]`},
+		{"markPrice as a number", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":0.14779,"rateType":"Regular"}]`},
+		{"markPrice null", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":null,"rateType":"Regular"}]`},
+		{"markPrice empty string", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"","rateType":"Regular"}]`},
+		{"markPrice NaN", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"NaN","rateType":"Regular"}]`},
+		{"markPrice not a number", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"abc","rateType":"Regular"}]`},
+		{"markPrice wrong case", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","MarkPrice":"0.14779000","rateType":"Regular"}]`},
+		{"rateType as a number", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":1}]`},
+		{"rateType null", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":null}]`},
+		{"rateType wrong case", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","RateType":"Regular"}]`},
+		{"unknown key beside the two optional keys", `[{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":"Regular","extra":1}]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := spyClient(t, []byte(tc.body))
+
+			if _, err := c.FundingRateHistory(context.Background(), FundingRateHistoryRequest{Symbol: "CTUSDT", Limit: 3}); err == nil {
+				t.Fatal("expected a decode error")
+			}
+		})
+	}
+}

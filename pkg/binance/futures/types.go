@@ -559,16 +559,21 @@ type FundingRateHistoryRequest struct {
 
 // FundingRate is one settlement of GET /fapi/v1/fundingRate. FundingTime is the
 // venue's millisecond settlement stamp; FundingRate is the exact decimal string
-// the venue sent, never float64.
+// the venue sent, never float64. Binance also sends the settlement mark price
+// and rate type, which Aster may omit: MarkPrice and RateType stay empty when
+// the row does not carry them.
 type FundingRate struct {
 	Symbol      string
 	FundingTime int64
 	FundingRate string
+	MarkPrice   string
+	RateType    string
 }
 
-// UnmarshalJSON decodes a row strictly: exactly the keys symbol, fundingTime and
-// fundingRate, fundingTime a JSON integer and fundingRate a finite decimal JSON
-// string. Anything else fails rather than reading as zero or an empty string.
+// UnmarshalJSON decodes a row strictly: the required keys symbol, fundingTime
+// and fundingRate, the optional keys markPrice and rateType, fundingTime a JSON
+// integer and the decimal fields finite decimal JSON strings. Anything else
+// fails rather than reading as zero or an empty string.
 func (r *FundingRate) UnmarshalJSON(body []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
@@ -576,7 +581,7 @@ func (r *FundingRate) UnmarshalJSON(body []byte) error {
 	}
 	for key := range fields {
 		switch key {
-		case "symbol", "fundingTime", "fundingRate":
+		case "symbol", "fundingTime", "fundingRate", "markPrice", "rateType":
 		default:
 			return fmt.Errorf("funding rate payload: unexpected key %q", key)
 		}
@@ -589,11 +594,20 @@ func (r *FundingRate) UnmarshalJSON(body []byte) error {
 	if err != nil {
 		return err
 	}
-	fundingRate, err := fundingRateDecimalString(fields)
+	fundingRate, err := fundingRateDecimalString(fields, "fundingRate")
+	if err != nil {
+		return err
+	}
+	markPrice, err := fundingRateOptionalDecimalString(fields, "markPrice")
+	if err != nil {
+		return err
+	}
+	rateType, err := fundingRateOptionalText(fields, "rateType")
 	if err != nil {
 		return err
 	}
 	r.Symbol, r.FundingTime, r.FundingRate = symbol, fundingTime, fundingRate
+	r.MarkPrice, r.RateType = markPrice, rateType
 	return nil
 }
 
@@ -621,21 +635,45 @@ func fundingRateTime(fields map[string]json.RawMessage) (int64, error) {
 	return ms, nil
 }
 
-func fundingRateDecimalString(fields map[string]json.RawMessage) (string, error) {
-	raw, ok := fields["fundingRate"]
+func fundingRateDecimalString(fields map[string]json.RawMessage, name string) (string, error) {
+	raw, ok := fields[name]
 	if !ok {
-		return "", fmt.Errorf("funding rate payload: fundingRate is missing")
+		return "", fmt.Errorf("funding rate payload: %s is missing", name)
 	}
+	return fundingRateDecimalValue(name, raw)
+}
+
+func fundingRateOptionalDecimalString(fields map[string]json.RawMessage, name string) (string, error) {
+	raw, ok := fields[name]
+	if !ok {
+		return "", nil
+	}
+	return fundingRateDecimalValue(name, raw)
+}
+
+func fundingRateDecimalValue(name string, raw json.RawMessage) (string, error) {
 	var text string
 	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &text) != nil {
-		return "", fmt.Errorf("funding rate payload: fundingRate = %s is not a JSON string", raw)
+		return "", fmt.Errorf("funding rate payload: %s = %s is not a JSON string", name, raw)
 	}
 	if !fundingRateDecimal.MatchString(text) {
-		return "", fmt.Errorf("funding rate payload: fundingRate = %q is not a decimal", text)
+		return "", fmt.Errorf("funding rate payload: %s = %q is not a decimal", name, text)
 	}
 	value, err := strconv.ParseFloat(text, 64)
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return "", fmt.Errorf("funding rate payload: fundingRate = %q is not finite", text)
+		return "", fmt.Errorf("funding rate payload: %s = %q is not finite", name, text)
+	}
+	return text, nil
+}
+
+func fundingRateOptionalText(fields map[string]json.RawMessage, name string) (string, error) {
+	raw, ok := fields[name]
+	if !ok {
+		return "", nil
+	}
+	var text string
+	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &text) != nil {
+		return "", fmt.Errorf("funding rate payload: %s = %s is not a JSON string", name, raw)
 	}
 	return text, nil
 }
