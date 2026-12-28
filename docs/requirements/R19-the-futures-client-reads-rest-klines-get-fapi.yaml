@@ -30,29 +30,33 @@ criteria:
       typed bars carrying open_time (ms) and close as the venue's exact decimal string (never
       float64), with the remaining columns exposed or documented, and invalid interval/limit values
       rejected before the request.
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got[0] != tc.want {" -- pkg/binance/futures/klines_test.go:78'
+    evidence_level: unit
   - id: R19.2
     text: >-
       Given a Klines request, then the endpoint's weight is charged against the shared per-venue
       weight budget and a 429 or 418 response returns the client's typed rate-limit error so the
       caller aborts the run; the request path is the shared futures client (the Aster profile
       inherits it with no separate client).
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got := c.Usage().UsedWeight1M; got != 2 {" -- pkg/binance/futures/klines_test.go:238'
+    evidence_level: unit
   - id: R19.3
     text: >-
       Given a live klines call against Aster, then the X-MBX-USED-WEIGHT-1M header (name, presence,
       semantics and the weight a limit <= 120 call reports) is observed and recorded in S3, and the
       weight constant the client uses matches the observation.
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"- Value: the running per-IP weight total for the current minute, after this call. The delta each call added: `limit=3` -> 1, `limit=99` -> 1, `limit=100` -> 2, `limit=120` -> 2, `limit=121` -> 2, `limit=499` -> 2, `limit=500` -> 5." -- docs/specs/S3-futures-rest-klines-contract.md:62'
+    evidence_level: production
   - id: R19.4
     text: >-
       Given the live response shell (BTCUSDT and TSLAUSDT, interval 1d, limit 3), then a fixture
       test decodes it and the package tests pass without network access.
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got[0] != tc.want {" -- pkg/binance/futures/klines_test.go:78'
+    evidence_level: unit
 body: |
   ## Statement
 
