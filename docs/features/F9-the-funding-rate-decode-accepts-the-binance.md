@@ -2,7 +2,7 @@
 id: F9
 title: "the funding-rate decode accepts the Binance payload shape"
 layer: "data"
-state: planned
+state: shipped
 needs: ['F8']
 optional_needs: []
 specs: ['S4']

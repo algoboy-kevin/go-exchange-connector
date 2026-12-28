@@ -33,22 +33,28 @@ rejected before the request with a `*ValidationError` (`IsValidation`).
 
 ### Response
 
-An array of objects: `{"symbol":"BTCUSDT","fundingTime":1798387200000,"fundingRate":"-0.00002792"}`,
-decoded into `FundingRate{Symbol string; FundingTime int64; FundingRate string}`.
+An array of objects. Binance sends
+`{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":"Regular"}`
+and Aster sends `{"symbol":"BTCUSDT","fundingTime":1798387200000,"fundingRate":"-0.00002792"}`.
+Both decode into
+`FundingRate{Symbol string; FundingTime int64; FundingRate string; MarkPrice string; RateType string}`.
 
 - `fundingTime` is the venue's settlement time in ms.
 - `fundingRate` is a JSON string — kept as the exact decimal string, never float64.
 - `symbol` is a JSON string.
+- `markPrice`, optional, is the settlement mark price as the exact decimal JSON string Binance
+  sends; empty when the row omits it.
+- `rateType`, optional, is the venue's rate-type label (`"Regular"`) as a JSON string; empty when
+  the row omits it.
 
 The decode is strict on the required keys and on unknown keys (amended 2026-12-28, R21): a row must
 carry `symbol`, `fundingTime` and `fundingRate` with their exact types, and the venue's optional
-keys — Binance's `markPrice` and `rateType` (live probe 2026-12-28:
-`{"symbol":"CTUSDT","fundingTime":1797868800000,"fundingRate":"0.00029054","markPrice":"0.14779000","rateType":"Regular"}`)
-— are accepted; any other key or a wrong-case key fails. `fundingTime` must be a JSON integer, and
-`fundingRate` must be a JSON string matching a decimal literal and parsing to a finite value —
-`"NaN"`, `"Inf"`, an overflowing exponent, a hex float, an empty string or a JSON number are
-refused. An unknown
-symbol returns `[]` (empty result, not an error); a `null` body is refused.
+keys — Binance's `markPrice` and `rateType` — are accepted; any other key or a wrong-case key fails.
+`fundingTime` must be a JSON integer; `fundingRate` and, when present, `markPrice` must be a JSON
+string matching a decimal literal and parsing to a finite value — `"NaN"`, `"Inf"`, an overflowing
+exponent, a hex float, an empty string, `null` or a JSON number are refused; `rateType`, when
+present, must be a JSON string. An unknown symbol returns `[]` (empty result, not an error); a
+`null` body is refused.
 
 ### Error envelope on HTTP 200
 
@@ -82,10 +88,11 @@ so the caller aborts the run. The client does not retry.
 ## Verification
 
 Unit tests in `pkg/binance/futures/funding_test.go` and `pkg/aster/futures/funding_test.go`: parse
-of the recorded page (string rate preserved), the HTTP-200 error envelope, the empty array for an
-unknown symbol, `limit > 1000` rejected before the request, pagination arithmetic
-(`startTime = last + 1`), the constant weight charged without a header and not double charged with
-one, and 429/418 typed.
+of the recorded Aster page and the recorded Binance five-key page (string rate and mark price
+preserved), refusal of a malformed or wrong-type optional key, the HTTP-200 error envelope, the
+empty array for an unknown symbol, `limit > 1000` rejected before the request, pagination
+arithmetic (`startTime = last + 1`), the constant weight charged without a header and not double
+charged with one, and 429/418 typed.
 
 ### Live observations (Aster, 2026-12-28)
 
@@ -107,3 +114,12 @@ Plain unauthenticated `GET` against `https://fapi.asterdex.com` (no key, no orde
 - Smoke read through `pkg/aster/futures.Client.FundingRateHistory` (default host, no credentials): a 3-row page, `Usage().UsedWeight1M` 1 after the first call and 2 after the paged-forward call from `NextFundingRateStartMs` (0 rows), the inclusive window 2 rows, `NOSUCHSYMBOL` 0 rows and no error, `limit=1001` a `ValidationError` with no request, and a full 1000-row page reporting `NextFundingRateStartMs` 1798444800001, `true`, `Usage().UsedWeight1M` 5.
 - `fapi.binance.com` did not resolve from the probe host, so the Binance half is covered by the
   recorded fixture decode and the unit tests, not by a live read.
+
+### Live observation (Binance, 2026-12-28)
+
+Probed from the `gms-mvp` box (`ap-northeast-1`), recorded on gmb card `t_33a1fd26`:
+`GET https://fapi.binance.com/fapi/v1/fundingRate?symbol=CTUSDT&startTime=<now-7d>&endTime=<now>&limit=1000`
+returned HTTP 200 rows carrying five keys, the quoted row above among them. The v0.18.0 decoder
+refused them with `funding rate payload: unexpected key "markPrice"`; the same probe on
+`https://fapi.asterdex.com` (symbol `ANSEMUSDT`) returned 42 rows of the three-key shape with no
+error. The fixture `binance_funding_rate_ctusdt.json` transcribes the quoted row.
