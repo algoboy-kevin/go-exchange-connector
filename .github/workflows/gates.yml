@@ -16,7 +16,7 @@ on:
     # wave/** so a card PR into a wave branch is gated too: children open their
     # PRs against the wave branch, and without this line those PRs run no
     # checks at all.
-    branches: [development, main, "wave/**"]
+    branches: [development, main, "wave/**", "release/**"]
   workflow_dispatch: {}
 
 permissions:

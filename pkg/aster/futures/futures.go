@@ -19,6 +19,9 @@
 //   - income history: GET /fapi/v3/income with the Binance /fapi/v1/income
 //     parameters and row fields; /fapi/v3/incomePage is the cursor variant and
 //     is not used, so the read pages by time window on both venues;
+//   - klines: GET /fapi/v1/klines is the shared public read unchanged (12-column
+//     array, Binance weight bands); live on Aster the interval set is 1m..1M and
+//     1s is rejected with -1120, so the typed Interval list carries no 1s;
 //   - user stream: wss://fstream.asterdex.com/ws/<listenKey>, no events filter,
 //     and the listen key lifecycle is signed like any other v3 route;
 //   - no testnet is documented, so there is no Network option;
@@ -74,10 +77,14 @@ type (
 	Balance           = bn.Balance
 	Income            = bn.Income
 	IncomeReq         = bn.IncomeReq
+	Interval          = bn.Interval
+	KlinesRequest     = bn.KlinesRequest
+	Kline             = bn.Kline
 	Bracket           = bn.Bracket
 	BracketTier       = bn.BracketTier
 	APIError          = bn.APIError
 	ConfigError       = bn.ConfigError
+	ValidationError   = bn.ValidationError
 	UserStream        = bn.UserStream
 	UserStreamStats   = bn.UserStreamStats
 	OrderTradeUpdate  = bn.OrderTradeUpdate
@@ -86,12 +93,34 @@ type (
 	AccountUpdateData = bn.AccountUpdateData
 )
 
+// Kline intervals and the venue limit, re-exported from the shared client.
+const (
+	Interval1m     = bn.Interval1m
+	Interval3m     = bn.Interval3m
+	Interval5m     = bn.Interval5m
+	Interval15m    = bn.Interval15m
+	Interval30m    = bn.Interval30m
+	Interval1h     = bn.Interval1h
+	Interval2h     = bn.Interval2h
+	Interval4h     = bn.Interval4h
+	Interval6h     = bn.Interval6h
+	Interval8h     = bn.Interval8h
+	Interval12h    = bn.Interval12h
+	Interval1d     = bn.Interval1d
+	Interval3d     = bn.Interval3d
+	Interval1w     = bn.Interval1w
+	Interval1M     = bn.Interval1M
+	KlinesMaxLimit = bn.KlinesMaxLimit
+)
+
 // Error classifiers and sentinels, re-exported from the shared client.
 var (
 	IsUncertain      = bn.IsUncertain
 	IsRateLimited    = bn.IsRateLimited
+	IsValidation     = bn.IsValidation
 	IsUnknownOrder   = bn.IsUnknownOrder
 	ErrTooManyOrders = bn.ErrTooManyOrders
+	KlinesWeight     = bn.KlinesWeight
 )
 
 // Config configures a Client. BaseURL defaults to the production host; tests
