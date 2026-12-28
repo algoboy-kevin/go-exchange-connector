@@ -247,6 +247,14 @@ func (c *Client) signedPath(route string) string { return c.apiPrefix + route }
 // header. The signed text is byte-identical to the text sent before the
 // signature: the venue re-derives it from the received parameters.
 func (c *Client) do(ctx context.Context, method, path string, p *params, signed bool) ([]byte, error) {
+	body, _, err := c.doObservingWeightHeader(ctx, method, path, p, signed)
+	return body, err
+}
+
+// doObservingWeightHeader is do and reports whether the response carried an
+// X-MBX-USED-WEIGHT-1M header, so an endpoint that omits it can charge its
+// documented constant instead (S4).
+func (c *Client) doObservingWeightHeader(ctx context.Context, method, path string, p *params, signed bool) ([]byte, bool, error) {
 	q := ""
 	if p != nil {
 		q = p.encode()
@@ -264,7 +272,7 @@ func (c *Client) do(ctx context.Context, method, path string, p *params, signed 
 		default:
 			nonce, signature, err := c.signer.Sign(q)
 			if err != nil {
-				return nil, &ConfigError{Reason: "sign request: " + err.Error()}
+				return nil, false, &ConfigError{Reason: "sign request: " + err.Error()}
 			}
 			if q != "" {
 				q += "&"
@@ -282,7 +290,7 @@ func (c *Client) do(ctx context.Context, method, path string, p *params, signed 
 
 	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
-		return nil, &transportError{err: err}
+		return nil, false, &transportError{err: err}
 	}
 	if c.signer == nil && c.apiKey != "" {
 		req.Header.Set("X-MBX-APIKEY", c.apiKey)
@@ -290,19 +298,20 @@ func (c *Client) do(ctx context.Context, method, path string, p *params, signed 
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, &transportError{err: err}
+		return nil, false, &transportError{err: err}
 	}
 	defer resp.Body.Close()
 
 	body, rerr := io.ReadAll(resp.Body)
+	sawWeightHeader := resp.Header.Get("X-MBX-USED-WEIGHT-1M") != ""
 	c.recordUsage(resp.Header)
 	if rerr != nil {
-		return nil, &transportError{err: rerr}
+		return nil, sawWeightHeader, &transportError{err: rerr}
 	}
 	if resp.StatusCode >= 400 {
-		return nil, parseAPIError(resp.StatusCode, resp.Header, body)
+		return nil, sawWeightHeader, parseAPIError(resp.StatusCode, resp.Header, body)
 	}
-	return body, nil
+	return body, sawWeightHeader, nil
 }
 
 // parseAPIError turns an error response body into an *APIError. Binance error
