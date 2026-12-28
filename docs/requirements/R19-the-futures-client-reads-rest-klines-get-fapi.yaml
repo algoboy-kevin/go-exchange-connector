@@ -18,7 +18,7 @@ rationale: >-
   X-MBX-USED-WEIGHT-1M semantics must be confirmed here and recorded.
 priority: must
 phase: "0.17.0"
-state: approved
+state: done
 features: ['F7']
 needs: []
 blocked: false

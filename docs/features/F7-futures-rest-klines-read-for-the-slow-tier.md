@@ -2,7 +2,7 @@
 id: F7
 title: "Futures REST klines read for the slow-tier history fetch"
 layer: "market-data"
-state: planned
+state: shipped
 needs: ['F1']
 optional_needs: []
 specs: ['S3']

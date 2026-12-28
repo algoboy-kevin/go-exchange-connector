@@ -2,7 +2,7 @@
 id: S3
 title: "futures REST klines contract"
 summary: "GET /fapi/v1/klines on the shared Binance futures client (Aster profile inherits it): typed bars with open_time and the exact decimal close string; weight banded by limit (observed live on Aster: 1 below 100, 2 from 100 to 499, 5 from 500 to 1000, 10 above) charged to the shared per-venue budget; 429/418 -> typed rate-limit error; X-MBX-USED-WEIGHT-1M semantics recorded from a live Aster call"
-state: approved
+state: implemented
 requirements: ['R19']
 needs: []
 paths: ['pkg/binance/futures', 'pkg/aster/futures']
