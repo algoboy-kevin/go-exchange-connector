@@ -6,6 +6,28 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.18.0] — 2026-12-28
+
+Funding-rate history on the shared Binance USD-M client (the Aster profile inherits it): `GET
+/fapi/v1/fundingRate`, so `go-market-beta` can compute the 7-day funding carry fact `Funding7dAPR`
+(gec #33, GEC-R20, S4). **Additive**: one method, one request type, one row type and a pagination
+helper on `pkg/binance/futures`, re-exported from `pkg/aster/futures`.
+
+### Added
+- `pkg/binance/futures`: `Client.FundingRateHistory(ctx, FundingRateHistoryRequest) ([]FundingRate, error)`
+  over the public unsigned `GET /fapi/v1/fundingRate`; `FundingRate{Symbol, FundingTime, FundingRate}`
+  with `FundingRate` kept as the venue's exact decimal string (never float64) and a strict
+  `UnmarshalJSON` (exactly `symbol`, `fundingTime`, `fundingRate`; finite decimal string).
+- `NextFundingRateStartMs(rows, limit)` — the next page's `StartMs` (`last fundingTime + 1`) when the
+  page is full.
+- Strict decode: an Aster HTTP-200 error envelope (`{"status":"ERROR","code":"000002",…}`, e.g.
+  `limit > 1000`) and a Binance `{"code":N,"msg":…}` body are typed `*APIError`, never an empty
+  result; an unknown symbol's `[]` is an empty result.
+- Weight: the endpoint sends no `X-MBX-USED-WEIGHT-1M` header, so the call charges the constant
+  `FundingRateHistoryWeight = 1` against the shared per-venue budget; 429/418 return the typed
+  rate-limit error.
+
+
 ## [0.17.0] — 2026-12-28
 
 Futures REST klines on the shared Binance USD-M client (the Aster profile inherits it): `GET
