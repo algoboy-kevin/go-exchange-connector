@@ -62,7 +62,7 @@ criteria:
       profile inherits it with no separate client), and S4 records the contract and the live
       observations.
     state: passed
-    evidence: '"- Smoke read through `pkg/aster/futures.Client.FundingRateHistory` (default host, no credentials): a 3-row page, `Usage().UsedWeight1M` 1 after the first call and 2 after the paged-forward call from `NextFundingRateStartMs` (0 rows), the inclusive window 2 rows, `NOSUCHSYMBOL` 0 rows and no error, `limit=1001` a `ValidationError` with no request, and a full 1000-row page reporting `NextFundingRateStartMs` 1798444800001, `true`, `Usage().UsedWeight1M` 5." -- docs/specs/S4-futures-funding-rate-history-contract.md:103'
+    evidence: '"- Smoke read through `pkg/aster/futures.Client.FundingRateHistory` (default host, no credentials): a 3-row page, `Usage().UsedWeight1M` 1 after the first call and 2 after the paged-forward call from `NextFundingRateStartMs` (0 rows), the inclusive window 2 rows, `NOSUCHSYMBOL` 0 rows and no error, `limit=1001` a `ValidationError` with no request, and a full 1000-row page reporting `NextFundingRateStartMs` 1798444800001, `true`, `Usage().UsedWeight1M` 5." -- docs/specs/S4-futures-funding-rate-history-contract.md:107'
     evidence_level: production
 body: |
   ## Statement
