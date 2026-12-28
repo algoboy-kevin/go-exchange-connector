@@ -22,6 +22,13 @@
 //   - klines: GET /fapi/v1/klines is the shared public read unchanged (12-column
 //     array, Binance weight bands); live on Aster the interval set is 1m..1M and
 //     1s is rejected with -1120, so the typed Interval list carries no 1s;
+//   - funding-rate history: GET /fapi/v1/fundingRate is the shared public read
+//     unchanged (rows of symbol, fundingTime ms, fundingRate as a decimal JSON
+//     string; limit max 1000). Live on Aster limit=1001 answers HTTP 200 with a
+//     {"status":"ERROR","code":"000002","errorData":{...}} envelope, which the
+//     shared decode surfaces as a typed venue error, and an unknown symbol
+//     answers []. The endpoint sends no X-MBX-USED-WEIGHT-1M header, so the
+//     shared client charges the documented weight constant;
 //   - user stream: wss://fstream.asterdex.com/ws/<listenKey>, no events filter,
 //     and the listen key lifecycle is signed like any other v3 route;
 //   - no testnet is documented, so there is no Network option;
@@ -66,31 +73,33 @@ const (
 
 // Types are shared with the Binance futures client; the payloads are identical.
 type (
-	Client            = bn.Client
-	OrderReq          = bn.OrderReq
-	Order             = bn.Order
-	BatchItem         = bn.BatchItem
-	ExchangeInfo      = bn.ExchangeInfo
-	PositionRisk      = bn.PositionRisk
-	Account           = bn.Account
-	AccountAsset      = bn.AccountAsset
-	Balance           = bn.Balance
-	Income            = bn.Income
-	IncomeReq         = bn.IncomeReq
-	Interval          = bn.Interval
-	KlinesRequest     = bn.KlinesRequest
-	Kline             = bn.Kline
-	Bracket           = bn.Bracket
-	BracketTier       = bn.BracketTier
-	APIError          = bn.APIError
-	ConfigError       = bn.ConfigError
-	ValidationError   = bn.ValidationError
-	UserStream        = bn.UserStream
-	UserStreamStats   = bn.UserStreamStats
-	OrderTradeUpdate  = bn.OrderTradeUpdate
-	OrderUpdate       = bn.OrderUpdate
-	AccountUpdate     = bn.AccountUpdate
-	AccountUpdateData = bn.AccountUpdateData
+	Client                    = bn.Client
+	OrderReq                  = bn.OrderReq
+	Order                     = bn.Order
+	BatchItem                 = bn.BatchItem
+	ExchangeInfo              = bn.ExchangeInfo
+	PositionRisk              = bn.PositionRisk
+	Account                   = bn.Account
+	AccountAsset              = bn.AccountAsset
+	Balance                   = bn.Balance
+	Income                    = bn.Income
+	IncomeReq                 = bn.IncomeReq
+	Interval                  = bn.Interval
+	KlinesRequest             = bn.KlinesRequest
+	Kline                     = bn.Kline
+	FundingRateHistoryRequest = bn.FundingRateHistoryRequest
+	FundingRate               = bn.FundingRate
+	Bracket                   = bn.Bracket
+	BracketTier               = bn.BracketTier
+	APIError                  = bn.APIError
+	ConfigError               = bn.ConfigError
+	ValidationError           = bn.ValidationError
+	UserStream                = bn.UserStream
+	UserStreamStats           = bn.UserStreamStats
+	OrderTradeUpdate          = bn.OrderTradeUpdate
+	OrderUpdate               = bn.OrderUpdate
+	AccountUpdate             = bn.AccountUpdate
+	AccountUpdateData         = bn.AccountUpdateData
 )
 
 // Kline intervals and the venue limit, re-exported from the shared client.
@@ -111,6 +120,10 @@ const (
 	Interval1w     = bn.Interval1w
 	Interval1M     = bn.Interval1M
 	KlinesMaxLimit = bn.KlinesMaxLimit
+
+	FundingRateHistoryMaxLimit     = bn.FundingRateHistoryMaxLimit
+	FundingRateHistoryDefaultLimit = bn.FundingRateHistoryDefaultLimit
+	FundingRateHistoryWeight       = bn.FundingRateHistoryWeight
 )
 
 // Error classifiers and sentinels, re-exported from the shared client.
@@ -121,6 +134,8 @@ var (
 	IsUnknownOrder   = bn.IsUnknownOrder
 	ErrTooManyOrders = bn.ErrTooManyOrders
 	KlinesWeight     = bn.KlinesWeight
+
+	NextFundingRateStartMs = bn.NextFundingRateStartMs
 )
 
 // Config configures a Client. BaseURL defaults to the production host; tests

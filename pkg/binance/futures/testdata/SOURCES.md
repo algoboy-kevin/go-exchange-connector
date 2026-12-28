@@ -21,10 +21,19 @@ Captured `2026-12-13T07:27Z` with plain unauthenticated `GET` (no key, no order,
 | `aster_premium_index.json` | `GET /fapi/v1/premiumIndex` (all symbols) | `https://fapi.asterdex.com` |
 | `aster_klines_btcusdt.json` | `GET /fapi/v1/klines?symbol=BTCUSDT&interval=1d&limit=3` | `https://fapi.asterdex.com` |
 | `aster_klines_tslausdt.json` | `GET /fapi/v1/klines?symbol=TSLAUSDT&interval=1d&limit=3` | `https://fapi.asterdex.com` |
+| `aster_funding_rate_btcusdt.json` | `GET /fapi/v1/fundingRate?symbol=BTCUSDT&limit=3` | `https://fapi.asterdex.com` |
+| `aster_funding_rate_limit_error.json` | `GET /fapi/v1/fundingRate?symbol=BTCUSDT&limit=1001` | `https://fapi.asterdex.com` |
 
 The two klines files are the complete response bodies of the 2026-12-28T07:59Z capture, three
 12-column bars each, kept byte-for-byte. The `X-MBX-USED-WEIGHT-1M` observation of the same shell
 is recorded in `docs/specs/S3-futures-rest-klines-contract.md`.
+
+The two funding-rate files are the complete response bodies of the 2026-12-28T12:28Z capture, kept
+byte-for-byte: three settlement rows and, for `limit=1001`, the venue's HTTP 200 error envelope
+(`content-length` 230 and 105). A 1000-row page of the same capture carried the keys `symbol`,
+`fundingTime` and `fundingRate` on every row; the endpoint sent no `X-MBX-USED-WEIGHT-1M` header
+while `/fapi/v1/klines` on the same host did. The contract is
+`docs/specs/S4-futures-funding-rate-history-contract.md`.
 
 The all-symbols answers hold 826 (Binance) and 647 / 586 / 769 (Aster) entries. Each
 file here keeps the `BTCUSDT`, `ETHUSDT` and `SOLUSDT` entries of that capture — the
