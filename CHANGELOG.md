@@ -6,6 +6,51 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.17.0] — 2026-12-28
+
+Futures REST klines on the shared Binance USD-M client (the Aster profile inherits it): `GET
+/fapi/v1/klines`, so `go-market-beta`'s slow-tier history fetch can read daily bars for the
+Aster-only crypto perps (gec #27, GEC-R19). **Additive**: one method, one request type, one bar type
+and one weight helper on `pkg/binance/futures`, re-exported from `pkg/aster/futures`. No exported
+symbol is removed or changed.
+
+### Added
+- `pkg/binance/futures`: `Client.Klines(ctx, KlinesRequest) ([]Kline, error)` over the public
+  unsigned `GET /fapi/v1/klines` on the literal `/fapi/v1` path on both venues.
+  `KlinesRequest{Symbol, Interval, StartMs, EndMs, Limit}` — at least one of `Limit` or `StartMs`
+  set, `Limit` bounded to `KlinesMaxLimit` (1500), a typed `Interval` enum (15 values), invalid
+  values rejected before the request. `Kline` decodes the venue's 12-column array strictly; prices
+  and volumes stay the venue's exact decimal **strings** (`Open`, `High`, `Low`, `Close`, `Volume`,
+  `QuoteVolume`, `TakerBuyBase`, `TakerBuyQuote`), `OpenTime`/`CloseTime` millisecond stamps.
+- `pkg/binance/futures`: `KlinesWeight(limit)` — the banded per-IP weight: `[1,100)` 1, `[100,500)`
+  2, `[500,1000]` 5, above 1000 10 (limit 0 = the venue default 500). A 429/418 comes back as the
+  client's `*APIError` classified by `IsRateLimited`.
+- `pkg/aster/futures`: `KlinesRequest`, `Kline`, `KlinesMaxLimit`, `KlinesWeight` re-exports; the
+  `Client.Klines` method is inherited from the shared Binance futures client.
+- `docs/specs/S3-futures-rest-klines-contract.md` (S3), R19, F7 in the corpus.
+
+### Measured
+- Live `X-MBX-USED-WEIGHT-1M` on Aster, observed 2026-12-28 07:58–07:59 UTC with plain
+  unauthenticated `GET https://fapi.asterdex.com/fapi/v1/klines`: the header is present on every
+  klines 200; the delta each call added was `limit=3` → 1, `limit=99` → 1, `limit=100` → 2,
+  `limit=120` → 2, `limit=121` → 2, `limit=499` → 2, `limit=500` → 5; the window is one minute on the
+  minute boundary. `Client.Usage().UsedWeight1M` carries the header like every other futures read.
+- Fixtures `pkg/binance/futures/testdata/aster_klines_btcusdt.json` and
+  `aster_klines_tslausdt.json` (1d, limit 3) decode offline.
+
+### In scope not yet landed
+- `go-market-beta`'s slow-tier history fetch (gmb R14, card t_456231a3) — the consumer bump of the
+  pin to `v0.17.0` is the next step; the pacing and the windowing loop stay with the caller (gmb
+  S7/S8).
+- No caller in this module uses `Klines` yet; the tests are `httptest` + fixtures only.
+
+### Known limits at cut
+- `Klines` is public/unsigned on both venues — no API-wallet signing path is exercised for this
+  route (none is needed).
+- `david gate --phase 0.17.0` was not run as a PR gate for this release (the `david acceptance
+  gate` job is skipped on `release/**` PRs); `david validate` and `david check` are clean on
+  `release/v0.17.0` @ e91d219.
+
 ## [0.16.0] — 2026-12-24
 
 The venue's income (settlement) history and the realized PnL of an order-trade update. **Additive**:

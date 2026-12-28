@@ -371,6 +371,129 @@ func (f numberField) stringValue() (string, error) {
 	return text, nil
 }
 
+// Interval is a kline interval the venues accept on GET /fapi/v1/klines. The
+// values are case-sensitive: 1M is a month, 1m a minute.
+type Interval string
+
+const (
+	Interval1m  Interval = "1m"
+	Interval3m  Interval = "3m"
+	Interval5m  Interval = "5m"
+	Interval15m Interval = "15m"
+	Interval30m Interval = "30m"
+	Interval1h  Interval = "1h"
+	Interval2h  Interval = "2h"
+	Interval4h  Interval = "4h"
+	Interval6h  Interval = "6h"
+	Interval8h  Interval = "8h"
+	Interval12h Interval = "12h"
+	Interval1d  Interval = "1d"
+	Interval3d  Interval = "3d"
+	Interval1w  Interval = "1w"
+	Interval1M  Interval = "1M"
+)
+
+// KlinesRequest selects bars from GET /fapi/v1/klines. At least one of Limit or
+// StartMs must be set; Limit is bounded to KlinesMaxLimit; zero StartMs or
+// EndMs leaves that bound of the window open.
+type KlinesRequest struct {
+	Symbol   string
+	Interval Interval
+	StartMs  int64
+	EndMs    int64
+	Limit    int
+}
+
+// Kline is one bar of GET /fapi/v1/klines: the venue's 12-column array decoded
+// in column order. OpenTime and CloseTime are the venue's milliseconds; Open,
+// High, Low, Close, Volume, QuoteVolume, TakerBuyBase, TakerBuyQuote and Ignore
+// are the exact decimal strings the venue sent, never float64.
+type Kline struct {
+	OpenTime      int64
+	Open          string
+	High          string
+	Low           string
+	Close         string
+	Volume        string
+	CloseTime     int64
+	QuoteVolume   string
+	Trades        int64
+	TakerBuyBase  string
+	TakerBuyQuote string
+	Ignore        string
+}
+
+const klineColumns = 12
+
+// UnmarshalJSON decodes the venue's 12-column kline array and fails on a row of
+// any other length or a column of the wrong JSON type, so a numeric close never
+// decodes as a string or a number silently.
+func (k *Kline) UnmarshalJSON(body []byte) error {
+	var cols []json.RawMessage
+	if err := json.Unmarshal(body, &cols); err != nil {
+		return err
+	}
+	if len(cols) != klineColumns {
+		return fmt.Errorf("kline payload: %d columns, want %d", len(cols), klineColumns)
+	}
+	openTime, err := klineInteger("openTime", cols[0])
+	if err != nil {
+		return err
+	}
+	closeTime, err := klineInteger("closeTime", cols[6])
+	if err != nil {
+		return err
+	}
+	trades, err := klineInteger("trades", cols[8])
+	if err != nil {
+		return err
+	}
+	for _, col := range []struct {
+		name string
+		raw  json.RawMessage
+		dest *string
+	}{
+		{name: "open", raw: cols[1], dest: &k.Open},
+		{name: "high", raw: cols[2], dest: &k.High},
+		{name: "low", raw: cols[3], dest: &k.Low},
+		{name: "close", raw: cols[4], dest: &k.Close},
+		{name: "volume", raw: cols[5], dest: &k.Volume},
+		{name: "quoteVolume", raw: cols[7], dest: &k.QuoteVolume},
+		{name: "takerBuyBase", raw: cols[9], dest: &k.TakerBuyBase},
+		{name: "takerBuyQuote", raw: cols[10], dest: &k.TakerBuyQuote},
+		{name: "ignore", raw: cols[11], dest: &k.Ignore},
+	} {
+		v, err := klineDecimalString(col.name, col.raw)
+		if err != nil {
+			return err
+		}
+		*col.dest = v
+	}
+	k.OpenTime = openTime
+	k.CloseTime = closeTime
+	k.Trades = trades
+	return nil
+}
+
+func klineInteger(name string, raw json.RawMessage) (int64, error) {
+	v, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("kline payload: %s = %s is not an integer", name, raw)
+	}
+	return v, nil
+}
+
+func klineDecimalString(name string, raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || raw[0] != '"' {
+		return "", fmt.Errorf("kline payload: %s = %s is not a JSON string", name, raw)
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", fmt.Errorf("kline payload: %s = %s is not a JSON string", name, raw)
+	}
+	return s, nil
+}
+
 // IncomeReq selects income-history rows from the signed income route. Zero
 // Symbol, IncomeType or times leave that filter open; Limit is the venue page
 // size, and zero or above the venue maximum uses the maximum.
