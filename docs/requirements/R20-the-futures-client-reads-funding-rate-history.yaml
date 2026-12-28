@@ -1,0 +1,74 @@
+id: R20
+title: "The futures client reads funding-rate history (GET /fapi/v1/fundingRate)"
+statement: >-
+  Given a symbol and a bounded window (StartMs/EndMs or Limit <= 1000), when the caller asks for
+  funding-rate history on the shared Binance futures client (the profile Aster mirrors), then the
+  client issues GET /fapi/v1/fundingRate and returns typed rows carrying fundingTime (ms), the
+  venue's exact decimal fundingRate string (never float64) and symbol; a JSON error envelope on HTTP
+  200 is a typed venue error, not an empty result; a full page lets the caller page forward by
+  StartMs = last fundingTime + 1; the call charges a documented constant weight (the endpoint sends
+  no X-MBX-USED-WEIGHT-1M header); a 429/418 returns the client's typed rate-limit error.
+rationale: >-
+  go-exchange-connector issue #33 (2026-12-28): go-market-beta R25 / F19 needs the 7-day funding
+  carry fact (Funding7dAPR) on the portfolio_v1 row and its rules forbid a hand-rolled venue
+  endpoint (gmb S7: a missing endpoint is a connector gap). Today pkg/binance/futures exposes only
+  the instantaneous PremiumIndex.LastFundingRate. Live probe 2026-12-28 on Aster: the endpoint
+  answers an array of {symbol, fundingTime, fundingRate:string}, limit=1000 max (limit=1001 returns
+  an HTTP 200 error envelope), an unknown symbol returns [], the window bounds are inclusive, and no
+  weight header is returned (see S4).
+priority: must
+phase: "0.18.0"
+state: approved
+features: ['F8']
+needs: []
+blocked: false
+criteria:
+  - id: R20.1
+    text: >-
+      Given a symbol and a bounded window (StartMs/EndMs or Limit), then FundingRateHistory(ctx, req)
+      on pkg/binance/futures returns typed rows carrying fundingTime (ms), fundingRate as the
+      venue's exact decimal string (never float64) and symbol; a Limit above 1000 is rejected
+      before the request.
+    state: not_run
+    evidence_level: none
+  - id: R20.2
+    text: >-
+      Given the venue's response, then strict decode applies: a JSON array of objects is the result;
+      an error envelope returned on HTTP 200 (e.g. the limit > 1000 error) is a typed venue error,
+      not an empty list; an unknown symbol's empty array is an empty result, not an error; a
+      malformed or non-finite fundingRate is refused.
+    state: not_run
+    evidence_level: none
+  - id: R20.3
+    text: >-
+      Given a full page (rows == Limit), then the caller can page forward by StartMs = the last
+      row's fundingTime + 1; StartMs/EndMs bounds are inclusive.
+    state: not_run
+    evidence_level: none
+  - id: R20.4
+    text: >-
+      Given a funding-rate history call, then a documented constant weight is charged against the
+      shared per-venue weight budget (the endpoint sends no X-MBX-USED-WEIGHT-1M header), and a 429
+      or 418 returns the client's typed rate-limit error.
+    state: not_run
+    evidence_level: none
+  - id: R20.5
+    text: >-
+      Given the shared futures client, then the read works on both venues (Binance and the Aster
+      profile inherits it with no separate client), and S4 records the contract and the live
+      observations.
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  The shared futures client gains a typed funding-rate history read over GET /fapi/v1/fundingRate.
+
+  ## Rationale
+
+  gec issue #33; consumer: go-market-beta R25 / F19 (Funding7dAPR).
+
+  ## Acceptance
+
+  Typed rows with the exact decimal string, strict decode incl. the HTTP-200 error envelope,
+  forward pagination, constant weight, typed 429/418; S4 records the contract.
