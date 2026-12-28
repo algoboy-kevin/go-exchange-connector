@@ -18,7 +18,7 @@ rationale: >-
   weight header is returned (see S4).
 priority: must
 phase: "0.18.0"
-state: approved
+state: done
 features: ['F8']
 needs: []
 blocked: false

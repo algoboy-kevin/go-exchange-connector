@@ -2,7 +2,7 @@
 id: F8
 title: "futures funding-rate history read for the carry fact"
 layer: "data"
-state: planned
+state: shipped
 needs: ['F7']
 optional_needs: []
 specs: ['S4']
