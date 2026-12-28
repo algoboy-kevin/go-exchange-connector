@@ -1,0 +1,70 @@
+id: R19
+title: "The futures client reads REST klines (GET /fapi/v1/klines) for the slow-tier history fetch"
+statement: >-
+  Given a symbol, an interval and a bounded window (start/end or limit), when the caller asks for
+  klines on the shared Binance futures client (the profile Aster mirrors), then the client issues
+  GET /fapi/v1/klines and returns typed bars carrying at least open_time and close (the venue's exact
+  decimal string, never float64), charges the endpoint's documented weight against the shared
+  per-venue budget, returns a typed rate-limit error on 429/418 so the caller aborts the run, and the
+  live X-MBX-USED-WEIGHT-1M semantics on Aster are verified and recorded in S3.
+rationale: >-
+  go-exchange-connector issue #27 (2026-12-17): go-market-beta's slow-tier history fetch
+  (cmd/gmb-history, S8) needs daily bars for ~26 Aster-only crypto perps that have no public-data
+  archive. gmb's rules forbid a hand-rolled venue endpoint (gmb S7: a missing endpoint is a connector
+  gap), so the read is a connector surface. Today pkg/binance/futures exposes only ExchangeInfo,
+  Ticker24h, BookTicker and PremiumIndex. Verified live 2026-12-17: fapi.asterdex.com/fapi/v1/klines
+  answers with the 12-column kline array for BTCUSDT and TSLAUSDT (1d, limit 3). Expected Binance-shape
+  weight 2 for limit <= 120; the exchange-docs-hub has no REST endpoint docs, so the live
+  X-MBX-USED-WEIGHT-1M semantics must be confirmed here and recorded.
+priority: must
+phase: "0.17.0"
+state: approved
+features: ['F7']
+needs: []
+blocked: false
+criteria:
+  - id: R19.1
+    text: >-
+      Given a symbol, interval and a bounded window (StartMs/EndMs or Limit), then
+      Klines(ctx, req) on pkg/binance/futures returns the Binance 12-column kline array decoded into
+      typed bars carrying open_time (ms) and close as the venue's exact decimal string (never
+      float64), with the remaining columns exposed or documented, and invalid interval/limit values
+      rejected before the request.
+    state: not_run
+    evidence_level: none
+  - id: R19.2
+    text: >-
+      Given a Klines request, then the endpoint's weight is charged against the shared per-venue
+      weight budget and a 429 or 418 response returns the client's typed rate-limit error so the
+      caller aborts the run; the request path is the shared futures client (the Aster profile
+      inherits it with no separate client).
+    state: not_run
+    evidence_level: none
+  - id: R19.3
+    text: >-
+      Given a live klines call against Aster, then the X-MBX-USED-WEIGHT-1M header (name, presence,
+      semantics and the weight a limit <= 120 call reports) is observed and recorded in S3, and the
+      weight constant the client uses matches the observation.
+    state: not_run
+    evidence_level: none
+  - id: R19.4
+    text: >-
+      Given the live response shell (BTCUSDT and TSLAUSDT, interval 1d, limit 3), then a fixture
+      test decodes it and the package tests pass without network access.
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  The shared Binance futures client exposes a Klines read over GET /fapi/v1/klines, with the
+  endpoint weight accounted and the rate-limit error typed.
+
+  ## Rationale
+
+  gec issue #27: gmb's slow-tier history fetch (R14/S8) needs daily bars for the Aster-only crypto
+  perps; gmb's rules forbid a hand-rolled endpoint.
+
+  ## Acceptance
+
+  Unit + fixture tests in pkg/binance/futures; the live weight observation recorded in S3; the
+  typed rate-limit error returned on 429/418.
