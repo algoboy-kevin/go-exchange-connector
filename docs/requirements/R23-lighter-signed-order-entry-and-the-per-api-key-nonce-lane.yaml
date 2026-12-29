@@ -43,7 +43,8 @@ criteria:
       Given a create / cancel / cancel-all / modify call, then it is sent to sendTx or sendTxBatch
       and the result carries the venue's order id and status (resting, filled, rejected) with
       per-item rejections as results, never a Go error, and an unknown outcome wrapping IsUncertain.
-    state: not_run
+    state: passed
+    evidence: '"if res.Status != StatusResting {" -- pkg/lighter/exchange/orders_test.go:116'
     evidence_level: unit
   - id: R23.4
     text: >-

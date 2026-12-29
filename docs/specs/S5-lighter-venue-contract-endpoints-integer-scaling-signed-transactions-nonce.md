@@ -117,7 +117,29 @@ with the same limit.
   error envelope `{"error":{"code":30005,"message":"Invalid Channel:  (marketId)"}}` for an unknown
   market.
 
-**R23.4 / R24.4 — account probe**: not yet recorded (cards D / E).
+**R23.3 / R23.4 — signed-execution probe, 2026-12-30 (WIB), `https://api.testnet.lighter.xyz`, chain 300**
+
+- Exchange `Client` construction succeeded against the live testnet: `orderBookDetails` returned 6
+  markets (4095 ETH `price_decimals=2 size_decimals=4 min_base_amount=0.0050
+  min_quote_amount=10.000000`), `nextNonce` returned 0 and seeded the lane.
+- Request encoding confirmed by the venue's parse stage: `POST /api/v1/sendTx` with
+  `application/x-www-form-urlencoded` `tx_type=<code>&tx_info=<JSON>` and `POST /api/v1/sendTxBatch`
+  with `tx_types=[...]`/`tx_infos=[...]`.
+- `tx_info` shape per L2 type: L2CreateOrder (14) keys `AccountIndex, ApiKeyIndex, BaseAmount,
+  ClientOrderIndex, ExpiredAt, IsAsk, L2TxAttributes, MarketIndex, Nonce, OrderExpiry, Price,
+  ReduceOnly, Sig, TimeInForce, TriggerPrice, Type` (integer price/size at the market decimals;
+  `Sig` is Go's base64 `[]byte`); L2CancelOrder (15) `AccountIndex, ApiKeyIndex, ExpiredAt, Index,
+  L2TxAttributes, MarketIndex, Nonce, Sig`; L2CancelAllOrders (16) `AccountIndex, ApiKeyIndex,
+  ExpiredAt, L2TxAttributes, Nonce, Sig, Time, TimeInForce`; L2ModifyOrder (17) `AccountIndex,
+  ApiKeyIndex, BaseAmount, ExpiredAt, Index, L2TxAttributes, MarketIndex, Nonce, Price, Sig,
+  TriggerPrice`.
+- With an unregistered throwaway key (`account_index=1 api_key_index=4`), all four `sendTx` forms and
+  `sendTxBatch` return HTTP 400 `{"code":21109,"message":"api key not found"}`; `exchange.Client` maps
+  it to `Result{Status: rejected, Code: 21109, Reason: "api key not found"}` with a nil Go error and
+  nonces 0,1,2,3 from the lane. **The accepted create + cancel (R23.4 acceptance) is not yet observed:
+  no registered Lighter testnet API key exists in the environment.**
+
+**R24.4 — account probe**: not yet recorded (card E).
 
 ## Signing package / Go toolchain decision (R23.1)
 
