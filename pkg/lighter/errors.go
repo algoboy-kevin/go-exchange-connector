@@ -93,7 +93,7 @@ func IsUncertain(err error) bool {
 }
 
 // IsRateLimited reports whether the venue rejected the request by rate limit or
-// firewall: HTTP 429.
+// firewall: HTTP 429 or 405, or venue code 23000, 30009 or 30010.
 func IsRateLimited(err error) bool {
 	if err == nil {
 		return false
@@ -102,7 +102,15 @@ func IsRateLimited(err error) bool {
 	if !errors.As(err, &ae) {
 		return false
 	}
-	return ae.HTTPStatus == http.StatusTooManyRequests
+	switch ae.HTTPStatus {
+	case http.StatusTooManyRequests, http.StatusMethodNotAllowed:
+		return true
+	}
+	switch ae.Code {
+	case VenueCodeTooManyRequests, VenueCodeWebsocketRateLimit, VenueCodeWebsocketTooManyInflight:
+		return true
+	}
+	return false
 }
 
 func parseRetryAfter(header string) time.Duration {
