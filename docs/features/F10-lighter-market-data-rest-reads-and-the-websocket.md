@@ -2,7 +2,7 @@
 id: F10
 title: "Lighter market data: REST reads and the WebSocket order-book stream"
 layer: "market-data"
-state: planned
+state: shipped
 needs: ['F1', 'F4']
 optional_needs: []
 specs: ['S5']
