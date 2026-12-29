@@ -49,9 +49,10 @@ grouped orders, `L2UpdateLeverage`, … Each tx carries a nonce that is **strict
 API key lane**; it is managed locally, and `nextNonce` (weight 6) is used only to seed or resync.
 Prices and sizes are integers scaled by the market decimals (`orderBookDetails`).
 
-Signing package / Go toolchain decision (R23.1): [to be recorded by card A — `elliottech/lighter-go`
-is `go 1.26.0` while this module is `go 1.25.3`; signing is pure Go over
-`elliottech/poseidon_crypto`].
+Signing package / Go toolchain decision (R23.1): lift this module's `go.mod` from `go 1.25.3` to
+`go 1.26.0` and sign with the official Go SDK `github.com/elliottech/lighter-go v1.0.17` (Apache-2.0,
+pure Go, no cgo), which pulls `github.com/elliottech/poseidon_crypto v0.0.15`. The choice and its
+evidence lines are recorded under "Verification (R23.1, R23.2)" below.
 
 ### Account reads and user stream (R24)
 
@@ -82,3 +83,68 @@ minute, per IP and per L1 address; tiers: Standard 60 req/min, Advanced/Plus 24,
 ### Live testnet observations
 
 [to be recorded by the live-probe cards R22.5 / R23.4 / R24.4]
+
+## Signing package / Go toolchain decision (R23.1)
+
+**Decision: `go.mod` moves `go 1.25.3` → `go 1.26.0`, and signing uses
+`github.com/elliottech/lighter-go v1.0.17`** (Apache-2.0, pure Go, no cgo).
+
+- `elliottech/lighter-go v1.0.17` declares `go 1.26.0` in its own `go.mod`, so importing it makes the
+  Go toolchain bump the main module's `go` directive to `1.26.0`; `go.mod` now carries `go 1.26.0`
+  and the CI `setup-go` step reads `go-version-file: go.mod`. Local toolchain used: `go1.26.5`.
+- Transitive modules: `github.com/elliottech/poseidon_crypto v0.0.15` (declares `go 1.23`, pure Go),
+  `golang.org/x/crypto` 0.48.0 → 0.56.0, `golang.org/x/sys` 0.41.0 → 0.47.0,
+  `golang.org/x/net` 0.50.0 → 0.57.0 and `golang.org/x/text` 0.34.0 → 0.41.0; `go-ethereum` stays
+  v1.17.5 (higher than lighter-go's v1.15.6, MVS keeps it).
+- Signing path: `lighter-go/client.NewTxClient(nil, apiKey, accountIndex, apiKeyIndex, chainID)` —
+  the nil HTTP client is the offline guarantee: a missing nonce errors instead of calling
+  `nextNonce` — plus `types.Construct*` for the L2 forms (`L2CreateOrder`, `L2CreateGroupedOrders`,
+  `L2CancelOrder`, `L2CancelAllOrders`, `L2ModifyOrder`). Poseidon2 over the Goldilocks field; a
+  32-byte API key signs secp256k1 ECDSA (`key_type 1`), a 40-byte key signs the deprecated ECgFp5
+  Schnorr. `tx_info` is the SDK's JSON (`GetTxInfo`), including `Sig` as Go's base64 `[]byte`
+  encoding, identical to the shared-library signer the Python/TypeScript SDKs bind.
+- Rejected alternative (`go 1.25.3` + `poseidon_crypto` directly): it compiles at 1.25.3 (that
+  module declares `go 1.23`), but it would require re-implementing the transaction field packing,
+  the attribute hash aggregation and the signature encoding the circuit verifies, copied from the
+  SDK. The SDK is the reference implementation; its `go` directive cost is one line plus the CI
+  toolchain following it.
+
+## Verification (R23.1, R23.2)
+
+Unit evidence, `pkg/lighter` (go1.26.5, darwin/arm64; `go test -count=1 -race ./pkg/lighter/...`
+green):
+
+- R23.1 (`unit`) — signing fixture, ECDSA key deterministic (RFC 6979; Schnorr is randomized and
+  only verified with `schnorr.Validate` in `TestSignAcceptsLegacySchnorrKey`):
+  - `'"if tx.TxInfo != goldenCreateOrderInfo {" -- pkg/lighter/signer_test.go:178'` — the pinned
+    `L2CreateOrder` payload and signed hash `1b698416…c8496878` for limit `3100.00` @2 → `310000`
+    and `0.0100` @4 → `100`, then re-verified against the API key.
+  - `'"if info.Price != 310000 || info.BaseAmount != 100 {" -- pkg/lighter/signer_test.go:182'`.
+  - `'"if tx.TxType != txtypes.TxTypeL2CancelOrder {" -- pkg/lighter/signer_test.go:295'`,
+    `'"if tx.TxType != txtypes.TxTypeL2CancelAllOrders {" -- pkg/lighter/signer_test.go:316'`,
+    `'"if tx.TxType != txtypes.TxTypeL2ModifyOrder {" -- pkg/lighter/signer_test.go:374'`,
+    `'"if tx.TxType != txtypes.TxTypeL2CreateGroupedOrders {" -- pkg/lighter/signer_test.go:393'` —
+    the other L2 forms, each pinned by hash and signature-verified; `TestSignCancelAllOrdersWithMarketAttribute`
+    shows the attribute changes the signed hash.
+  - `'"nonce -1 error = %v, want ValidationError" -- pkg/lighter/signer_test.go:431'` — no nonce is
+    ever fetched by the signer.
+- R23.2 (`unit`) — per-API-key lane:
+  - `'"t.Fatalf("Next = %d, want %d", got, want)" -- pkg/lighter/nonce_test.go:44'` — strictly
+    incremental from the seed.
+  - `'"t.Fatalf("nonce[%d] = %d, want %d: a nonce was reused or skipped", i, nonce, want)" -- pkg/lighter/nonce_test.go:179'`
+    — 16 goroutines × 250 `Next()` calls on one lane, sorted sequence exactly `[seed, seed+4000)`.
+  - `TestNonceLaneConcurrentBatchesStayDisjoint`, `TestNonceLaneBatchReservesConsecutiveNonces`
+    (`NextN` reserves consecutive nonces for a batch), `TestNonceLaneSeedResyncMovesBothWays`,
+    `TestNonceLaneExhaustsAtTheCap`, `TestNonceLaneUnseeded`, and
+    `TestConsecutiveSignedTransactionsTakeStrictlyIncrementalLaneNonces` (a lane-seeded nonce
+    driven through `SignCancelOrder`, bound to `TxOptions.Nonce`).
+  - `'"t.Fatalf("nextNonce called %d times for one seed plus ten local nonces, want 1", hits.Load())" -- pkg/lighter/client_test.go:115'`
+    — `GET /api/v1/nextNonce?account_index=3&api_key_index=4` is hit only by `SeedNonce`; a 429 leaves
+    the lane untouched (`TestNextNonceFailureLeavesTheLaneUntouched`).
+
+Note on R23.1's "offset": the Lighter `L2CreateOrder` payload has no offset field
+(`data-structures-constants-and-errors.md`: order fields are `MarketIndex`, `ClientOrderIndex`,
+`BaseAmount`, `Price`, `IsAsk`, `Type`, `TimeInForce`, `ReduceOnly`, `TriggerPrice`, `OrderExpiry`).
+`OrderRequest` covers every venue order type (limit, market, stop-loss, take-profit, their limit
+variants, TWAP), the trigger price, `OrderExpiry` and the time-in-force; `offset` belongs to the
+WebSocket order-book continuity fields (R22/R24).
