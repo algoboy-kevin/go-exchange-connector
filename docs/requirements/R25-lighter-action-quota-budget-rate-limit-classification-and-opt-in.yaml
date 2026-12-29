@@ -1,0 +1,73 @@
+id: R25
+title: "Lighter action-quota budget, rate-limit classification and opt-in retry"
+statement: >-
+  Given the Lighter rate-limit regime (weighted requests per rolling minute per IP and per L1
+  address, tier dependent, with separate sendTx/sendTxBatch and cancel-only buckets for
+  Plus/Advanced/Builder accounts), when a caller uses the Lighter client, then the client exposes a
+  readable quota snapshot per bucket (limit, used weight, cooldown-until, tier), charges each
+  request's documented weight, classifies HTTP 429/405 and venue codes 23000/30009/30010 as
+  IsRateLimited with the documented cooldown, and retries only when opted in (exponential backoff,
+  Retry-After/cooldown honoured up to a cap, over-cap hint fails at once, retries consume tokens).
+rationale: >-
+  go-exchange-connector issue #40 (2026-12-29) and owner ruling: Lighter has the same action-quota
+  mechanics as Hyperliquid's per-address budget (Hyperliquid issue #19 / R14), and the budget must
+  be exposed to consumers rather than modelled inside the connector. Tech-lead decomposition ruling
+  2026-12-29: card F stands alone, reuses R14's opt-in retry semantics, and does NOT mirror
+  hyperliquid's reserve.go (Lighter has no equivalent).
+priority: must
+phase: "0.19.0"
+state: draft
+features: ['F13']
+needs: []
+blocked: false
+criteria:
+  - id: R25.1
+    text: >-
+      Given a Lighter Client, then Quota() returns a snapshot per bucket (name, limit weight per
+      rolling minute, used weight, window reset, cooldown-until, tier) that a consumer can read and
+      pace from, and the endpoint weight table matches the documented weights (e.g. account 300,
+      accountActiveOrders 100, nextNonce 6, /stream 90).
+    state: not_run
+    evidence_level: unit
+  - id: R25.2
+    text: >-
+      Given the Standard tier, then every request charges the shared general bucket; with
+      Plus/Advanced/Builder configured, sendTx/sendTxBatch (weight 6 per request) and cancel-only
+      requests charge their own buckets, and the per-transaction-type limits (default 40/min) are
+      enforced.
+    state: not_run
+    evidence_level: unit
+  - id: R25.3
+    text: >-
+      Given HTTP 429 or 405 or a venue code 23000/30009/30010, then IsRateLimited(err) is true and
+      the cooldown is computed per the documentation (weight/(totalWeight/60); firewall 60 s).
+    state: not_run
+    evidence_level: unit
+  - id: R25.4
+    text: >-
+      Given no retry option, then a request is attempted once; with WithRetry(n, base, max) set,
+      retries use exponential backoff, honour Retry-After/cooldown up to the cap, fail immediately
+      on an over-cap hint, and consume tokens (R14 semantics).
+    state: not_run
+    evidence_level: unit
+  - id: R25.5
+    text: >-
+      Given the WebSocket client, then the per-IP message limits (200 messages per minute, 50 in
+      flight; authenticated tier limits) are accounted or surfaced, and exceeding them never loops.
+    state: not_run
+    evidence_level: unit
+body: |
+  ## Statement
+
+  pkg/lighter carries an exported action-quota budget modelled on Lighter's documented weighted
+  rolling-minute limits, with R14's opt-in retry semantics.
+
+  ## Rationale
+
+  gec issue #40; the Hyperliquid per-address quota is the equivalent mechanic (R14, issue #19) and
+  Lighter has no reserve/boost transaction, so no analogue of reserve.go.
+
+  ## Acceptance
+
+  Fake-clock unit tests for weights, buckets, classification, cooldown and retry; weights quoted
+  from docs.lighter.xyz/developers/reference/rate-limits in S5.

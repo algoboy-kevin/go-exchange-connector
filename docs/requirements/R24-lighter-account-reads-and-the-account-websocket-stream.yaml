@@ -1,0 +1,58 @@
+id: R24
+title: "Lighter account reads and the account WebSocket stream"
+statement: >-
+  Given a Lighter account, when a caller reads the account through pkg/lighter/exchange, then
+  Account, AccountActiveOrders, AccountOrderFills, Pnl and PositionFunding return typed structs with
+  exact decimal strings and millisecond times, the user stream delivers typed order and fill events
+  from the account_all/{id}, account_all_orders and account_all_trades channels, and the loss of an
+  account channel fails the connection.
+rationale: >-
+  go-exchange-connector issue #40 (2026-12-29). A market maker needs the account snapshot, open
+  orders, fills and positions plus the account channels; tech-lead decomposition ruling 2026-12-29:
+  card E. The account-channel-loss rule is the same one R7 sets for the other venues.
+priority: must
+phase: "0.19.0"
+state: draft
+features: ['F12']
+needs: []
+blocked: false
+criteria:
+  - id: R24.1
+    text: >-
+      Given a signed Lighter client, then Account, AccountActiveOrders, AccountOrderFills, Pnl and
+      PositionFunding return typed structs carrying the venue's exact decimal strings and
+      millisecond timestamps.
+    state: not_run
+    evidence_level: unit
+  - id: R24.2
+    text: >-
+      Given the account_all/{id}, account_all_orders and account_all_trades channels, then the user
+      stream delivers typed order and fill events, and a lost account channel fails the connection
+      (R7).
+    state: not_run
+    evidence_level: unit
+  - id: R24.3
+    text: >-
+      Given Positions(ctx, symbol) and Account(ctx), then the native client returns positions with
+      signed qty decimal strings and an account snapshot carrying currency, equity and available.
+    state: not_run
+    evidence_level: unit
+  - id: R24.4
+    text: >-
+      Given a live Lighter testnet account, then the account read and one account-channel message
+      are observed and recorded in S5.
+    state: not_run
+    evidence_level: integration
+body: |
+  ## Statement
+
+  pkg/lighter/exchange exposes Lighter's account reads and the account WebSocket channels as typed
+  Go data.
+
+  ## Rationale
+
+  gec issue #40; tech-lead decomposition (card E).
+
+  ## Acceptance
+
+  Unit tests plus the live testnet observation recorded in S5.
