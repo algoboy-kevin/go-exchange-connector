@@ -82,7 +82,24 @@ minute, per IP and per L1 address; tiers: Standard 60 req/min, Advanced/Plus 24,
 
 ### Live testnet observations
 
-[to be recorded by the live-probe cards R22.5 / R23.4 / R24.4]
+**R22.5 — market-data probe, 2026-12-30 (WIB), `https://api.testnet.lighter.xyz` /
+`wss://api.testnet.lighter.xyz/stream?readonly=true`, chain 300**
+
+- `GET /api/v1/orderBookDetails`: active markets 4095 ETH `price_decimals=2 size_decimals=4`,
+  4096 BTC `1/5`, 4097 SOL `3/3`; `GET /api/v1/orderBooks?market_id=4095` returns one book
+  (ETH 4095, `size_decimals 4`, `price_decimals 2`).
+- WS `subscribe {"type":"subscribe","channel":"order_book/4095"}`: `subscribed/order_book` snapshot
+  `nonce=10196648 begin_nonce=0 offset=3426136 bids=72 asks=78 best_bid=1531.19@130.6172
+  best_ask=1531.55@130.4763`; next 50 ms `update/order_book` `begin_nonce=10196648
+  nonce=10196651 offset=3426137 bids=2 asks=2` — the update's `begin_nonce` equals the snapshot's
+  `nonce`.
+- Also observed: `subscribed/ticker`, `subscribed/trade` (51,654-byte snapshot frame — larger than
+  the 32 KiB coder/websocket default, so the stream's default read limit is 4 MiB),
+  `subscribed/market_stats` (carries an undocumented `open_interest_usd`, ignored), and the venue
+  error envelope `{"error":{"code":30005,"message":"Invalid Channel:  (marketId)"}}` for an unknown
+  market.
+
+**R23.4 / R24.4 — account probe**: not yet recorded (cards D / E).
 
 ## Signing package / Go toolchain decision (R23.1)
 
