@@ -212,7 +212,7 @@ func TestPlacePerItemRejectionIsAResultNotAGoError(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Place returned Go error for an HTTP 400 refusal: %v", err)
 		}
-		if res.Status != StatusRejected || res.Code != 20001 {
+		if res.Status != StatusRejected || res.Code != 20001 || res.SentAt.IsZero() || res.AckAt.IsZero() {
 			t.Fatalf("result = %+v, want rejected code 20001", res)
 		}
 	})

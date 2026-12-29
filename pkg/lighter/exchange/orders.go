@@ -406,7 +406,7 @@ func (c *Client) submitOne(ctx context.Context, txType lighter.TxType, prepare f
 		if signed == nil {
 			return Result{}, err
 		}
-		return failedItem(signed, err)
+		return failedItem(signed, sub, err)
 	}
 	if !sub.accepted {
 		return refusedItem(signed, sub), nil
@@ -428,7 +428,7 @@ func (c *Client) submitMany(ctx context.Context, txType lighter.TxType, prepare 
 		if signed == nil {
 			return nil, err
 		}
-		res, failed := failedItem(signed, err)
+		res, failed := failedItem(signed, sub, err)
 		return []Result{res}, failed
 	}
 	if !sub.accepted {
@@ -855,7 +855,7 @@ func unknownItem(signed *lighter.SignedTx, sub submission, err error) Result {
 	}
 }
 
-func failedItem(signed *lighter.SignedTx, err error) (Result, error) {
+func failedItem(signed *lighter.SignedTx, sub submission, err error) (Result, error) {
 	if code, reason, ok := venueRefusal(err); ok {
 		return Result{
 			TxHash: signed.TxHash,
@@ -864,6 +864,8 @@ func failedItem(signed *lighter.SignedTx, err error) (Result, error) {
 			Status: StatusRejected,
 			Code:   code,
 			Reason: reason,
+			SentAt: sub.sentAt,
+			AckAt:  sub.ackAt,
 		}, nil
 	}
 	if IsUncertain(err) {
@@ -873,6 +875,8 @@ func failedItem(signed *lighter.SignedTx, err error) (Result, error) {
 			Nonce:  signed.Nonce,
 			Status: StatusUnknown,
 			Reason: err.Error(),
+			SentAt: sub.sentAt,
+			AckAt:  sub.ackAt,
 		}, uncertain(err)
 	}
 	return Result{}, err
