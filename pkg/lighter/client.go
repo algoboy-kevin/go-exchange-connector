@@ -37,13 +37,16 @@ const (
 
 // Config configures a Client. Network selects the REST and stream hosts (empty
 // means Mainnet); BaseURL and StreamURL override them; HTTP is used as given
-// when set, else a client with HTTPTimeout (default 10s) is built.
+// when set, else a client with HTTPTimeout (default 10s) is built. Quota is
+// the action-quota budget the client reports through Quota(); nil builds a
+// Standard-tier one.
 type Config struct {
 	Network     Network
 	BaseURL     string
 	StreamURL   string
 	HTTP        *http.Client
 	HTTPTimeout time.Duration
+	Quota       *Quota
 }
 
 // Client is a Lighter REST client. It is safe for concurrent use and performs
@@ -53,6 +56,7 @@ type Client struct {
 	streamURL string
 	chainID   uint32
 	http      *http.Client
+	quota     *Quota
 
 	lanesMu sync.Mutex
 	lanes   map[LaneKey]*NonceLane
@@ -78,11 +82,19 @@ func New(cfg Config) (*Client, error) {
 		}
 		hc = &http.Client{Timeout: timeout}
 	}
+	quota := cfg.Quota
+	if quota == nil {
+		quota, err = NewQuota(QuotaConfig{Tier: TierStandard})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &Client{
 		baseURL:   rest,
 		streamURL: stream,
 		chainID:   chainID,
 		http:      hc,
+		quota:     quota,
 		lanes:     make(map[LaneKey]*NonceLane),
 	}, nil
 }
@@ -106,6 +118,10 @@ func (c *Client) StreamURL() string { return c.streamURL }
 
 // ChainID is the signing chain ID of the network: 304 mainnet, 300 testnet.
 func (c *Client) ChainID() uint32 { return c.chainID }
+
+// Quota returns the client's action-quota budget: one snapshot per bucket the
+// configured tier charges.
+func (c *Client) Quota() []BucketSnapshot { return c.quota.Snapshot() }
 
 // NonceLane returns the nonce lane of (accountIndex, apiKeyIndex), creating an
 // unseeded one on first use.

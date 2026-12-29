@@ -172,6 +172,50 @@ func TestSnapshotReportsTierBuckets(t *testing.T) {
 	}
 }
 
+func TestClientQuotaReportsDefaultStandardBudget(t *testing.T) {
+	c, err := New(Config{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	snaps := c.Quota()
+	if len(snaps) != 1 {
+		t.Fatalf("default client quota has %d buckets, want 1: %+v", len(snaps), snaps)
+	}
+	snap := snaps[0]
+	if snap.Name != BucketGeneral || snap.Tier != TierStandard || snap.Limit != 60 || snap.Used != 0 || !snap.CooldownUntil.IsZero() {
+		t.Errorf("default client quota = %+v, want an unused standard general bucket of 60", snap)
+	}
+}
+
+func TestClientQuotaReportsTheConfiguredBudget(t *testing.T) {
+	q := mustQuota(t, QuotaConfig{Tier: TierAdvanced})
+	fc := installQuotaClock(q)
+	if _, err := q.Charge(Action{Endpoint: "sendTx", TxTypes: []TxType{TxCreateOrder}}); err != nil {
+		t.Fatalf("Charge: %v", err)
+	}
+	c, err := New(Config{Quota: q})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	snaps := c.Quota()
+	if len(snaps) != 3 {
+		t.Fatalf("client quota has %d buckets, want 3: %+v", len(snaps), snaps)
+	}
+	sendTxIndex := -1
+	for i := range snaps {
+		if snaps[i].Name == BucketSendTx {
+			sendTxIndex = i
+		}
+	}
+	if sendTxIndex < 0 {
+		t.Fatalf("no sendTx bucket in %+v", snaps)
+	}
+	sendTx := snaps[sendTxIndex]
+	if sendTx.Used != 6 || sendTx.Limit != 24000 || sendTx.Tier != TierAdvanced || !sendTx.WindowReset.Equal(fc.t.Add(time.Minute)) {
+		t.Errorf("sendTx snapshot = %+v, want used 6 of 24000, reset %v", sendTx, fc.t.Add(time.Minute))
+	}
+}
+
 func TestQuotaSnapshotTracksUsedAndWindowReset(t *testing.T) {
 	q := mustQuota(t, QuotaConfig{Tier: TierPlus})
 	fc := installQuotaClock(q)
