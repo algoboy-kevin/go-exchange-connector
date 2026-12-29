@@ -59,7 +59,7 @@ criteria:
       orderBookDetails decimals and one orderBooks / order_book snapshot are observed and recorded
       in S5.
     state: passed
-    evidence: '"nonce=10196651 offset=3426137 bids=2 asks=2` — the update''s `begin_nonce` equals the snapshot''s" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:94'
+    evidence: '"nonce=10196651 offset=3426137 bids=2 asks=2` — the update''s `begin_nonce` equals the snapshot''s" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:112'
     evidence_level: integration
 body: |
   ## Statement
