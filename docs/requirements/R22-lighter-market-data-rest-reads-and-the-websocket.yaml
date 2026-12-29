@@ -36,26 +36,30 @@ criteria:
       followed by the incremental updates, tracks the begin_nonce/last-nonce continuity, and a gap
       (begin_nonce != previous nonce) triggers one single-flight re-seed of the local book (mirror
       R15).
-    state: not_run
+    state: passed
+    evidence: '"if st.Triggers != 5 || st.Reseeds != 1 || st.Coalesced != 4 || st.Deferred != 0 || st.Completed != 0 {" -- pkg/lighter/ws_test.go:341'
     evidence_level: unit
   - id: R22.3
     text: >-
       Given the ticker/{id}, trade/{id} and market_stats/{id} channels, then Stream delivers typed
       events for each and unsubscribing stops delivery.
-    state: not_run
+    state: passed
+    evidence: '"if tick.Symbol != "ETH" || tick.Bid.Price != "1531.58" || tick.Bid.Size != "130.5839" ||" -- pkg/lighter/ws_test.go:406'
     evidence_level: unit
   - id: R22.4
     text: >-
       Given a dropped connection, then the stream reconnects with the shared pkg/websocket backoff,
       replays its subscriptions, and stamps every delivered frame with FrameID and ConnID (R4/R5/R6).
-    state: not_run
+    state: passed
+    evidence: '"if snaps[1].ConnID != 2 || snaps[1].FrameID != 3 || snaps[1].Nonce != 200 {" -- pkg/lighter/ws_test.go:575'
     evidence_level: unit
   - id: R22.5
     text: >-
       Given a live testnet call (chain ID 300, https://api.testnet.lighter.xyz), then the
       orderBookDetails decimals and one orderBooks / order_book snapshot are observed and recorded
       in S5.
-    state: not_run
+    state: passed
+    evidence: '"nonce=10196651 offset=3426137 bids=2 asks=2` — the update''s `begin_nonce` equals the snapshot''s" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:94'
     evidence_level: integration
 body: |
   ## Statement
