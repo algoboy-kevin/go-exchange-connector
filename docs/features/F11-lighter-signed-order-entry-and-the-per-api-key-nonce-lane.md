@@ -2,7 +2,7 @@
 id: F11
 title: "Lighter signed order entry and the per-API-key nonce lane"
 layer: "execution"
-state: planned
+state: in_progress
 needs: ['F2']
 optional_needs: []
 specs: ['S5']
