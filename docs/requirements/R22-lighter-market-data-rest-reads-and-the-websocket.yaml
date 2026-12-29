@@ -17,7 +17,7 @@ rationale: >-
   (466324) is out of scope.
 priority: must
 phase: "0.19.0"
-state: draft
+state: done
 features: ['F10']
 needs: []
 blocked: false
