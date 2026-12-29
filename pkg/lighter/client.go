@@ -159,6 +159,10 @@ type envelope struct {
 }
 
 func (c *Client) getRaw(ctx context.Context, path string, query url.Values) ([]byte, error) {
+	return c.getRawWithHeader(ctx, path, query, nil)
+}
+
+func (c *Client) getRawWithHeader(ctx context.Context, path string, query url.Values, header map[string]string) ([]byte, error) {
 	endpoint := c.baseURL + apiPrefix + path
 	if len(query) > 0 {
 		endpoint += "?" + query.Encode()
@@ -166,6 +170,9 @@ func (c *Client) getRaw(ctx context.Context, path string, query url.Values) ([]b
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, &ConfigError{Reason: "build request: " + err.Error()}
+	}
+	for name, value := range header {
+		req.Header.Set(name, value)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

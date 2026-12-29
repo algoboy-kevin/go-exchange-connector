@@ -28,7 +28,8 @@ criteria:
       price/size decimals), OrderBookOrders, RecentTrades, Candles and FundingRates return typed
       structs carrying the venue's exact decimal strings (never float64), and an invalid argument
       (unknown market, bad limit) is rejected before the request.
-    state: not_run
+    state: passed
+    evidence: '"if got := decimals[name]; got != want {" -- pkg/lighter/rest_test.go:161'
     evidence_level: unit
   - id: R22.2
     text: >-
