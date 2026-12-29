@@ -2,7 +2,7 @@
 id: F13
 title: "Lighter action-quota budget and rate-limit classification"
 layer: "transport"
-state: planned
+state: shipped
 needs: ['F4']
 optional_needs: []
 specs: ['S5']

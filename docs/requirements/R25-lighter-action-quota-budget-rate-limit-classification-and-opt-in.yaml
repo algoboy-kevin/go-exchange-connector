@@ -16,7 +16,7 @@ rationale: >-
   hyperliquid's reserve.go (Lighter has no equivalent).
 priority: must
 phase: "0.19.0"
-state: draft
+state: done
 features: ['F13']
 needs: []
 blocked: false
