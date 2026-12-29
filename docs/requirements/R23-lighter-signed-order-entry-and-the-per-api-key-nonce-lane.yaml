@@ -27,14 +27,16 @@ criteria:
       signs L2CreateOrder (limit, offset, time-in-force), L2CancelOrder / cancel-all and
       L2ModifyOrder offline (no network on sign) with integer scaled price and size, and the
       signing-package and Go-toolchain decision is recorded in S5 and consistent with go.mod.
-    state: not_run
+    state: passed
+    evidence: '"if tx.TxInfo != goldenCreateOrderInfo {" -- pkg/lighter/signer_test.go:178'
     evidence_level: unit
   - id: R23.2
     text: >-
       Given consecutive signed transactions, then the nonce comes from the per-API-key lane strictly
       incrementally (nextNonce is used only to seed or resync), and concurrent callers never reuse
       or skip a nonce.
-    state: not_run
+    state: passed
+    evidence: '"t.Fatalf("nonce[%d] = %d, want %d: a nonce was reused or skipped", i, nonce, want)" -- pkg/lighter/nonce_test.go:179'
     evidence_level: unit
   - id: R23.3
     text: >-
