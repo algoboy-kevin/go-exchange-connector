@@ -62,19 +62,37 @@ the connection (R7).
 
 ### Action quota (R25)
 
-Source: https://docs.lighter.xyz/developers/reference/rate-limits.md. Weighted requests per rolling
-minute, per IP and per L1 address; tiers: Standard 60 req/min, Advanced/Plus 24,000 req/min, Builder
-240,000 req/min. Endpoint weights: `nextNonce` 6, `/stream` 90, `accountActiveOrders` /
-`accountInactiveOrders` / `accountOrders` 100, `account` 300 (the table lives in the docs).
+Source: https://docs.lighter.xyz/developers/reference/rate-limits.md (Lighter tab). Weighted requests
+per rolling minute, per IP and per L1 address.
 
-- Standard: one shared general bucket.
-- Plus/Advanced/Builder: `sendTx`/`sendTxBatch` is its own bucket (6 weight per request; a batch
-  counts as one); cancel-only requests have their own bucket too.
-- Per-transaction-type limits: default 40/min, `L2Withdraw` 2/min, `L2UpdateLeverage` 40/min, …
-- WebSocket per-IP: 50 connections, 1000 subscriptions, 200 client messages/min, 50 in flight;
-  authenticated Advanced (1,000+ staked LIT) / Builder raise these.
-- Exceeding: HTTP 429/405 (WS: disconnection); cooldown = `weight/(totalWeight/60)` for API-server
-  limits, 60 s for the firewall; venue codes `23000`, `30009`, `30010`.
+**Tiers** (REST, excluding `sendTx`/`sendTxBatch`): Standard 60 weighted requests/min; Advanced /
+Plus 24,000; Builder 240,000.
+
+**Endpoint weights** (quoted): `nextNonce` 6; `/stream` 90; `accountActiveOrders`,
+`accountInactiveOrders`, `accountOrders`, `deposit/latest` 100; `exchangeMetrics`, `executeStats` 120;
+`apikeys` 150; `trades` 200; other endpoints 300 (incl. `account`); `transferFeeInfo` 500;
+`recentTrades` 600; `rfq/create` 800; the ten 3,000-weight endpoints; `tokens/create` 10,000.
+Standard accounts: per-endpoint cap `min(60, 24000/weight)`.
+
+**sendTx / sendTxBatch bucket** (Plus/Advanced/Builder): 6 weight per request, a batch counts as one;
+capacity Plus 4,000 req/min and Advanced 4,000 req/min rising with staked LIT (1,000 → 5,000;
+3,000 → 6,000; 10,000 → 7,000; 30,000 → 8,000; 100,000 → 12,000; 300,000 → 24,000; 500,000 →
+72,000 req/min) — the base 4,000 × 6 = 24,000 weight/min. Builder: the higher limits cover read-only
+REST and authenticated WS only — "otherwise, standard account limits apply, including for `sendTx`
+and `sendTxBatch`" — so Builder's sendTx bucket is the standard 60 req/min → 360 weight/min.
+Cancel-only requests (`sendTx`/`sendTxBatch` containing only `L2CancelOrder`) use their own bucket
+with the same limit.
+
+- Standard: one shared general bucket (no separate `sendTx` bucket).
+- Per-transaction-type limits: default 40/min; `L2Withdraw` 2/min (and 3 per 2 h);
+  `L2UpdateLeverage` 40/min; `L2Transfer` 120/min; `L2ChangePubKey` / `L2ChangeECDSAPubKey` 300/min;
+  `L2CreateSubAccount` / `L2CreatePublicPool` 2/min; `L2MintShares` / `L2UnstakeAssets` 1 per 15 s;
+  fast withdrawals 10/h.
+- WebSocket per-IP: 50 connections, 1,000 subscriptions per connection, 1,000 per IP, 200 unique
+  accounts per IP, 200 client messages/min, 50 in flight. Authenticated Advanced (1,000+ staked LIT):
+  255 / 1,000 / 5,000 / 5,000 / 1,000 / 50; Builder: 255 / 1,000 / 10,000 / 10,000 / 10,000 / 50.
+- Exceeding: HTTP 429 or 405 (WS: disconnection); cooldown: firewall 405 → 60 s, otherwise
+  `weight/(totalWeight/60)`; venue codes `23000`, `30009`, `30010`.
 - Retry semantics reuse R14: single attempt by default; opt-in retries with exponential backoff,
   Retry-After/cooldown honoured up to a cap, over-cap hint fails immediately, retries consume tokens.
 - The budget is exported (per-bucket limit, used, reset, cooldown-until, tier) — consumers pace from
@@ -82,7 +100,24 @@ minute, per IP and per L1 address; tiers: Standard 60 req/min, Advanced/Plus 24,
 
 ### Live testnet observations
 
-[to be recorded by the live-probe cards R22.5 / R23.4 / R24.4]
+**R22.5 — market-data probe, 2026-12-30 (WIB), `https://api.testnet.lighter.xyz` /
+`wss://api.testnet.lighter.xyz/stream?readonly=true`, chain 300**
+
+- `GET /api/v1/orderBookDetails`: active markets 4095 ETH `price_decimals=2 size_decimals=4`,
+  4096 BTC `1/5`, 4097 SOL `3/3`; `GET /api/v1/orderBooks?market_id=4095` returns one book
+  (ETH 4095, `size_decimals 4`, `price_decimals 2`).
+- WS `subscribe {"type":"subscribe","channel":"order_book/4095"}`: `subscribed/order_book` snapshot
+  `nonce=10196648 begin_nonce=0 offset=3426136 bids=72 asks=78 best_bid=1531.19@130.6172
+  best_ask=1531.55@130.4763`; next 50 ms `update/order_book` `begin_nonce=10196648
+  nonce=10196651 offset=3426137 bids=2 asks=2` — the update's `begin_nonce` equals the snapshot's
+  `nonce`.
+- Also observed: `subscribed/ticker`, `subscribed/trade` (51,654-byte snapshot frame — larger than
+  the 32 KiB coder/websocket default, so the stream's default read limit is 4 MiB),
+  `subscribed/market_stats` (carries an undocumented `open_interest_usd`, ignored), and the venue
+  error envelope `{"error":{"code":30005,"message":"Invalid Channel:  (marketId)"}}` for an unknown
+  market.
+
+**R23.4 / R24.4 — account probe**: not yet recorded (cards D / E).
 
 ## Signing package / Go toolchain decision (R23.1)
 
