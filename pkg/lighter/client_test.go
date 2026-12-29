@@ -170,7 +170,7 @@ func TestRESTErrorClassification(t *testing.T) {
 		{name: "500", status: 500, body: "internal error", wantMsg: "internal error", wantUncert: true, wantAPIError: true},
 		{name: "503-envelope", status: 503, body: `{"code":503,"message":"overloaded"}`, wantCode: 503, wantMsg: "overloaded", wantUncert: true, wantAPIError: true},
 		{name: "400-venue-code", status: 400, body: `{"code":20558,"message":"restricted jurisdiction"}`, wantCode: 20558, wantMsg: "restricted jurisdiction", wantAPIError: true},
-		{name: "200-venue-rejection", status: 200, body: `{"code":23000,"message":"too many requests"}`, wantCode: 23000, wantMsg: "too many requests", wantAPIError: true},
+		{name: "200-venue-rejection", status: 200, body: `{"code":23000,"message":"too many requests"}`, wantCode: 23000, wantMsg: "too many requests", wantRate: true, wantAPIError: true},
 		{name: "200-unreadable", status: 200, body: `<html>oops</html>`, wantUncert: true},
 		{name: "200-wrong-type", status: 200, body: `{"code":200,"nonce":"722"}`, wantUncert: true},
 		{name: "200-empty", status: 200, body: ``, wantUncert: true},

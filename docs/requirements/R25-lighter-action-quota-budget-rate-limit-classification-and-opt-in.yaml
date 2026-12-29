@@ -27,7 +27,8 @@ criteria:
       rolling minute, used weight, window reset, cooldown-until, tier) that a consumer can read and
       pace from, and the endpoint weight table matches the documented weights (e.g. account 300,
       accountActiveOrders 100, nextNonce 6, /stream 90).
-    state: not_run
+    state: passed
+    evidence: '"t.Errorf("default client quota = %+v, want an unused standard general bucket of 60", snap)" -- pkg/lighter/quota_test.go:186'
     evidence_level: unit
   - id: R25.2
     text: >-
@@ -35,26 +36,30 @@ criteria:
       Plus/Advanced/Builder configured, sendTx/sendTxBatch (weight 6 per request) and cancel-only
       requests charge their own buckets, and the per-transaction-type limits (default 40/min) are
       enforced.
-    state: not_run
+    state: passed
+    evidence: '"t.Fatalf("Charge = %q, %v; want %q", bucket, err, tc.want)" -- pkg/lighter/quota_test.go:331'
     evidence_level: unit
   - id: R25.3
     text: >-
       Given HTTP 429 or 405 or a venue code 23000/30009/30010, then IsRateLimited(err) is true and
       the cooldown is computed per the documentation (weight/(totalWeight/60); firewall 60 s).
-    state: not_run
+    state: passed
+    evidence: '"t.Errorf("IsRateLimited(%v) = %v, want %v", tc.err, got, tc.want)" -- pkg/lighter/quota_test.go:645'
     evidence_level: unit
   - id: R25.4
     text: >-
       Given no retry option, then a request is attempted once; with WithRetry(n, base, max) set,
       retries use exponential backoff, honour Retry-After/cooldown up to the cap, fail immediately
       on an over-cap hint, and consume tokens (R14 semantics).
-    state: not_run
+    state: passed
+    evidence: '"t.Errorf("sleeps = %v, want [2s] (Retry-After beats the 100ms backoff)", fc.sleeps)" -- pkg/lighter/quota_test.go:731'
     evidence_level: unit
   - id: R25.5
     text: >-
       Given the WebSocket client, then the per-IP message limits (200 messages per minute, 50 in
       flight; authenticated tier limits) are accounted or surfaced, and exceeding them never loops.
-    state: not_run
+    state: passed
+    evidence: '"t.Errorf("in-flight = %d, want 50", snap.InFlight)" -- pkg/lighter/quota_test.go:978'
     evidence_level: unit
 body: |
   ## Statement
