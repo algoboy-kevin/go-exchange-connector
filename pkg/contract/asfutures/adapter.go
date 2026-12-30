@@ -16,14 +16,15 @@ import (
 type Adapter = bnfutures.Adapter
 
 var (
-	_ contract.Trader         = (*Adapter)(nil)
-	_ contract.BatchLimiter   = (*Adapter)(nil)
-	_ contract.CancelAller    = (*Adapter)(nil)
-	_ contract.DeadManSwitch  = (*Adapter)(nil)
-	_ contract.PositionReader = (*Adapter)(nil)
-	_ contract.LeverageSetter = (*Adapter)(nil)
-	_ contract.AccountReader  = (*Adapter)(nil)
-	_ contract.IncomeReader   = (*Adapter)(nil)
+	_ contract.Trader            = (*Adapter)(nil)
+	_ contract.BatchLimiter      = (*Adapter)(nil)
+	_ contract.CancelAller       = (*Adapter)(nil)
+	_ contract.DeadManSwitch     = (*Adapter)(nil)
+	_ contract.PositionReader    = (*Adapter)(nil)
+	_ contract.LeverageSetter    = (*Adapter)(nil)
+	_ contract.AccountReader     = (*Adapter)(nil)
+	_ contract.IncomeReader      = (*Adapter)(nil)
+	_ contract.AccountTierReader = (*Adapter)(nil)
 )
 
 // New wraps a configured Aster futures client.

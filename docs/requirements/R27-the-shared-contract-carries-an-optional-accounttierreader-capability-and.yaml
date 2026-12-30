@@ -31,8 +31,8 @@ criteria:
       Given the Hyperliquid, Binance USD-M futures, Binance spot and Aster adapters, then each
       implements contract.AccountTierReader and returns AccountTierStandard for its venue with no
       network request issued.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"func TestAccountTierReportsStandardWithNoRequest(t *testing.T) {" -- pkg/contract/bnfutures/accounttier_test.go:14'
     evidence_level: unit
   - id: R27.3
     text: >-
