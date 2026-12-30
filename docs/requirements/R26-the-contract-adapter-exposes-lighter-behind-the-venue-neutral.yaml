@@ -1,0 +1,56 @@
+id: R26
+title: "The contract adapter exposes Lighter behind the venue-neutral contract"
+statement: >-
+  Given a Lighter exchange client, when a caller uses pkg/contract/lighteradapter, then Adapter
+  implements contract.Trader, BatchLimiter, CancelAller, PositionReader, AccountReader and
+  LeverageSetter with the same shape as pkg/contract/hladapter, maps symbols, sides, TIF, decimal
+  strings and batch limits to Lighter's request shapes, returns per-item rejections as results, and
+  wraps an unknown outcome in ErrUncertain.
+rationale: >-
+  go-exchange-connector issue #40 (2026-12-29); tech-lead decomposition ruling 2026-12-29: card G,
+  package name pkg/contract/lighteradapter (matches hladapter, avoids aliasing pkg/lighter), types
+  Adapter / New(c *exchange.Client) *Adapter. A venue is integrated when a strategy can put it
+  behind the shared contract.
+priority: must
+phase: "0.19.0"
+state: done
+features: ['F14']
+needs: []
+blocked: false
+criteria:
+  - id: R26.1
+    text: >-
+      Given pkg/contract/lighteradapter, then Adapter (New(c *exchange.Client) *Adapter) implements
+      contract.Trader, BatchLimiter, CancelAller, PositionReader, AccountReader and LeverageSetter,
+      matching pkg/contract/hladapter's shape.
+    state: passed
+    evidence: '"t.Error("Adapter does not implement contract.Trader")" -- pkg/contract/lighteradapter/adapter_test.go:46'
+    evidence_level: unit
+  - id: R26.2
+    text: >-
+      Given contract requests, then symbol, side, TIF (post-only), reduce-only, decimal strings and
+      batch limits map to Lighter's request shapes, a per-item rejection is a result with Status
+      Rejected, and an unknown outcome wraps ErrUncertain.
+    state: passed
+    evidence: '"t.Errorf("tx_info %s = %d, want %d", name, got, value)" -- pkg/contract/lighteradapter/adapter_test.go:159'
+    evidence_level: unit
+  - id: R26.3
+    text: >-
+      Given the repository, then README's Integrated table carries a Lighter row and david
+      validate/check plus go test ./... pass with the new package.
+    state: passed
+    evidence: '"t.Fatal("README Integrated table has no Lighter row")" -- pkg/contract/lighteradapter/readme_test.go:39'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  Lighter is reachable through the shared venue-neutral order/account contract via
+  pkg/contract/lighteradapter.
+
+  ## Rationale
+
+  gec issue #40; tech-lead decomposition (card G).
+
+  ## Acceptance
+
+  Unit tests against a fake native client; README updated; the repo gates pass.

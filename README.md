@@ -16,8 +16,9 @@ Used by `go-collector` (L2 recording), `go-mm-driver` (perp market making) and `
 | **Binance USDⓈ-M futures** | bookTicker, aggTrade, depth (locally maintained book), klines; user stream | orders, batches, cancels, positions, leverage, usage | `pkg/binance`, `pkg/binance/futures` |
 | **Binance spot** | the same four streams; execution reports | orders, open orders, account balances, trades | `pkg/binance`, `pkg/binance/spot` |
 | **Aster perps** | Binance-compatible perp streams on the Aster hosts | signed futures client and user stream | `pkg/aster/futures` |
+| **Lighter** | order_book (locally maintained book), ticker (BBO), trade, market_stats; REST orderBooks, orderBookDetails, orderBookOrders, trades, candles, funding-rates | signed sendTx/sendTxBatch limit orders, cancel, cancel-all, modify, leverage and margin; account, active orders, fills, pnl and funding reads plus the account streams; action-quota budget | `pkg/lighter`, `pkg/lighter/exchange`, `pkg/contract/lighteradapter` |
 | **Polymarket** | CLOB book/price/trade stream, user fills and orders, RTDS reference prices (Binance, Chainlink, Pyth), Gamma series/event discovery, CTF split/merge/redeem | L2-signed CLOB orders, cancels, open orders | `pkg/polymarket` |
-| **Shared** | reconnect with backoff, ping/pong, data-stale watchdog, frame accounting (`FrameID`/`ConnID`, drop hook), dial/send gates | venue-neutral contract (`Trader`, `AccountReader`, `PositionReader`, …) with Hyperliquid, Binance futures/spot and Aster adapters | `pkg/websocket`, `pkg/contract/*` |
+| **Shared** | reconnect with backoff, ping/pong, data-stale watchdog, frame accounting (`FrameID`/`ConnID`, drop hook), dial/send gates | venue-neutral contract (`Trader`, `AccountReader`, `PositionReader`, …) with Hyperliquid, Lighter, Binance futures/spot and Aster adapters | `pkg/websocket`, `pkg/contract/*` |
 
 Not implemented: Aster spot and Polymarket perps.
 

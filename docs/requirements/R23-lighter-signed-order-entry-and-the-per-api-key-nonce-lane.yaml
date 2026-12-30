@@ -1,0 +1,70 @@
+id: R23
+title: "Lighter signed order entry and the per-API-key nonce lane"
+statement: >-
+  Given a Lighter account (API key lane), when a caller places, cancels or modifies an order through
+  pkg/lighter/exchange, then the client builds and signs the venue's transaction (L2CreateOrder,
+  L2CancelOrder, L2CancelGroupedOrders/cancel-all, L2ModifyOrder) with integer prices and sizes
+  scaled by the market's decimals, posts it to /api/v1/sendTx or sendTxBatch, takes its nonce from a
+  strictly incremental per-API-key lane managed locally (nextNonce only seeds or resyncs), maps the
+  outcome to a typed result where a per-item rejection is a result and not a Go error, and resolves
+  the signing-package / Go-toolchain choice in S5.
+rationale: >-
+  go-exchange-connector issue #40 (2026-12-29). All Lighter writes are signed transactions
+  (sendTx / sendTxBatch) with a per-API-key strictly incremental nonce; the official Go SDK is
+  lighter-go (signing only, go 1.26.0 direct) while this module is go 1.25.3, so the toolchain or
+  the signing package choice must land before execution fans out. Tech-lead decomposition ruling
+  2026-12-29: card A (core, signer, nonce lanes) and card D (signed execution) are one requirement.
+priority: must
+phase: "0.19.0"
+state: done
+features: ['F11']
+needs: []
+blocked: false
+criteria:
+  - id: R23.1
+    text: >-
+      Given the market's price and size decimals and an order request, then the client builds and
+      signs L2CreateOrder (limit, offset, time-in-force), L2CancelOrder / cancel-all and
+      L2ModifyOrder offline (no network on sign) with integer scaled price and size, and the
+      signing-package and Go-toolchain decision is recorded in S5 and consistent with go.mod.
+    state: passed
+    evidence: '"if tx.TxInfo != goldenCreateOrderInfo {" -- pkg/lighter/signer_test.go:178'
+    evidence_level: unit
+  - id: R23.2
+    text: >-
+      Given consecutive signed transactions, then the nonce comes from the per-API-key lane strictly
+      incrementally (nextNonce is used only to seed or resync), and concurrent callers never reuse
+      or skip a nonce.
+    state: passed
+    evidence: '"t.Fatalf("nonce[%d] = %d, want %d: a nonce was reused or skipped", i, nonce, want)" -- pkg/lighter/nonce_test.go:179'
+    evidence_level: unit
+  - id: R23.3
+    text: >-
+      Given a create / cancel / cancel-all / modify call, then it is sent to sendTx or sendTxBatch
+      and the result carries the venue's order id and status (resting, filled, rejected) with
+      per-item rejections as results, never a Go error, and an unknown outcome wrapping IsUncertain.
+    state: passed
+    evidence: '"if res.Status != StatusResting {" -- pkg/lighter/exchange/orders_test.go:116'
+    evidence_level: unit
+  - id: R23.4
+    text: >-
+      Given the Lighter testnet (chain ID 300), then a signed create order and its cancel are
+      accepted by the venue and the observed payload shapes are recorded in S5.
+    state: passed
+    evidence: '"**R23.4 accepted create + cancel** — 2026-12-30 (WIB), chain 300, account 674 / `api_key_index` 5" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:141'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  pkg/lighter/exchange signs and submits Lighter transactions from locally managed per-API-key
+  nonce lanes.
+
+  ## Rationale
+
+  gec issue #40; tech-lead decomposition (card A + D). Native venue payloads only: pkg/lighter/exchange
+  does not import pkg/contract.
+
+  ## Acceptance
+
+  Unit tests (signing fixtures, nonce lane concurrency, result mapping) and the live testnet
+  observation in S5.

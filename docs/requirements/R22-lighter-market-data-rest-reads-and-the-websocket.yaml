@@ -1,0 +1,78 @@
+id: R22
+title: "Lighter market data: REST reads and the WebSocket order-book stream deliver typed venue data"
+statement: >-
+  Given the Lighter perp DEX venue (REST https://mainnet.zklighter.elliot.ai/api/v1/, WebSocket
+  wss://mainnet.zklighter.elliot.ai/stream; testnet https://api.testnet.lighter.xyz, chain ID 300),
+  when a caller uses pkg/lighter, then the REST reads (orderBooks, orderBookDetails, orderBookOrders,
+  recentTrades/trades, candles, funding-rates) and the WebSocket channels (order_book/{id},
+  ticker/{id}, trade/{id}, market_stats/{id}) return typed structs carrying the venue's exact
+  decimal strings, the local book is maintained from the snapshot + 50 ms batches with the
+  begin_nonce continuity check and a single-flight re-seed on gap, and the stream reuses the shared
+  pkg/websocket reconnect and frame accounting.
+rationale: >-
+  go-exchange-connector issue #40 (2026-12-29): the owner asked for the Lighter exchange integration.
+  Lighter is the zk-rollup perp DEX (zkLighter). It has no market-data client in the connector
+  today (pkg/lighter does not exist). Technical-lead decomposition ruling 2026-12-29: card B (REST
+  market data) and card C (WS market data + local book) are one requirement; Robinhood Chain
+  (466324) is out of scope.
+priority: must
+phase: "0.19.0"
+state: done
+features: ['F10']
+needs: []
+blocked: false
+criteria:
+  - id: R22.1
+    text: >-
+      Given the Lighter REST client, then OrderBooks, OrderBookDetails (returning the market
+      price/size decimals), OrderBookOrders, RecentTrades, Candles and FundingRates return typed
+      structs carrying the venue's exact decimal strings (never float64), and an invalid argument
+      (unknown market, bad limit) is rejected before the request.
+    state: passed
+    evidence: '"if got := decimals[name]; got != want {" -- pkg/lighter/rest_test.go:161'
+    evidence_level: unit
+  - id: R22.2
+    text: >-
+      Given the order_book/{id} channel, then Stream delivers the full snapshot on subscribe
+      followed by the incremental updates, tracks the begin_nonce/last-nonce continuity, and a gap
+      (begin_nonce != previous nonce) triggers one single-flight re-seed of the local book (mirror
+      R15).
+    state: passed
+    evidence: '"if st.Triggers != 5 || st.Reseeds != 1 || st.Coalesced != 4 || st.Deferred != 0 || st.Completed != 0 {" -- pkg/lighter/ws_test.go:341'
+    evidence_level: unit
+  - id: R22.3
+    text: >-
+      Given the ticker/{id}, trade/{id} and market_stats/{id} channels, then Stream delivers typed
+      events for each and unsubscribing stops delivery.
+    state: passed
+    evidence: '"if tick.Symbol != "ETH" || tick.Bid.Price != "1531.58" || tick.Bid.Size != "130.5839" ||" -- pkg/lighter/ws_test.go:406'
+    evidence_level: unit
+  - id: R22.4
+    text: >-
+      Given a dropped connection, then the stream reconnects with the shared pkg/websocket backoff,
+      replays its subscriptions, and stamps every delivered frame with FrameID and ConnID (R4/R5/R6).
+    state: passed
+    evidence: '"if snaps[1].ConnID != 2 || snaps[1].FrameID != 3 || snaps[1].Nonce != 200 {" -- pkg/lighter/ws_test.go:575'
+    evidence_level: unit
+  - id: R22.5
+    text: >-
+      Given a live testnet call (chain ID 300, https://api.testnet.lighter.xyz), then the
+      orderBookDetails decimals and one orderBooks / order_book snapshot are observed and recorded
+      in S5.
+    state: passed
+    evidence: '"nonce=10196651 offset=3426137 bids=2 asks=2` — the update''s `begin_nonce` equals the snapshot''s" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:112'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  pkg/lighter exposes Lighter's REST market-data reads and its WebSocket market-data streams as
+  typed Go data, with a locally maintained order book.
+
+  ## Rationale
+
+  gec issue #40; tech-lead decomposition (card B + C). Lighter is a perp DEX with integer-scaled
+  prices/sizes and a snapshot + 50 ms batch order-book channel.
+
+  ## Acceptance
+
+  Unit + fixture tests in pkg/lighter; the live testnet observation recorded in S5.
