@@ -346,3 +346,36 @@ type FundingRate struct {
 	Symbol   string  `json:"symbol"`
 	Rate     Decimal `json:"rate"`
 }
+
+// AccountLimits is the GET /api/v1/accountLimits response: the account's rate
+// and volume limits plus its user_tier, the tier family without the numeric
+// suffix (user_tier_name carries the full name).
+type AccountLimits struct {
+	UserTier     string `json:"user_tier"`
+	UserTierName string `json:"user_tier_name"`
+}
+
+// UnknownTierError reports an accountLimits user_tier value that names no
+// documented tier.
+type UnknownTierError struct{ Value string }
+
+func (e *UnknownTierError) Error() string {
+	return "lighter: unknown account tier " + strconv.Quote(e.Value)
+}
+
+// Tier maps user_tier to its quota tier: legacy "premium" accounts are
+// advanced, and an unknown value is an UnknownTierError, never a silent
+// standard.
+func (l AccountLimits) Tier() (Tier, error) {
+	switch l.UserTier {
+	case "standard":
+		return TierStandard, nil
+	case "plus":
+		return TierPlus, nil
+	case "advanced", "premium":
+		return TierAdvanced, nil
+	case "builder":
+		return TierBuilder, nil
+	}
+	return "", &UnknownTierError{Value: l.UserTier}
+}

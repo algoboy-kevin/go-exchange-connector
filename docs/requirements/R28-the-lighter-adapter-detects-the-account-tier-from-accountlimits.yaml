@@ -1,0 +1,62 @@
+id: R28
+title: "The Lighter adapter detects the account tier from accountLimits, caches and refreshes it, and the Lighter quota is built from the detected tier"
+statement: >-
+  Given a Lighter adapter authenticated against the venue, when a caller asks for the account tier,
+  then the adapter reads accountLimits.user_tier, maps standard/plus/advanced/builder (legacy
+  premium -> advanced) to the neutral AccountTier, caches it, rejects an unknown value as a typed
+  error, and RefreshTier re-reads it; when the Lighter client builds its action-quota budget without
+  an explicit QuotaConfig.Tier, the tier is the detected tier (explicit config wins; a failed
+  detection falls back to standard).
+rationale: >-
+  gec issue #46: the tier is hand-set today (QuotaConfig.Tier, exchange.New defaults to Standard),
+  so a Plus/Advanced account would be throttled at 60/min locally; the detected tier drives the R25
+  quota tables. Tech-lead verdict 2026-12-30: cache + Lighter-only RefreshTier; wire
+  QuotaConfig.Tier when the caller has not set one; failed detection falls back to TierStandard;
+  no fee/latency/changeAccountTier work in v0.20.0.
+priority: must
+phase: "0.20.0"
+state: done
+features: ['F15']
+needs: ['R27']
+blocked: false
+criteria:
+  - id: R28.1
+    text: >-
+      Given a Lighter adapter authenticated against a fixture venue whose accountLimits.user_tier is
+      standard, plus or advanced (or legacy premium), then AccountTier reports the mapped neutral
+      AccountTier; a second call does not re-read the venue; RefreshTier re-reads and updates it; an
+      unknown user_tier value is a typed error rather than a silent standard.
+    state: passed
+    evidence: '"t.Fatalf("AccountTier error = %v, want a *lighter.UnknownTierError", err)" -- pkg/contract/lighteradapter/accounttier_test.go:144'
+    evidence_level: unit
+  - id: R28.2
+    text: >-
+      Given pkg/lighter/exchange, then when the caller has not set QuotaConfig.Tier the client's
+      quota tier is the detected account tier (standard keeps the 60/min general bucket only;
+      plus/advanced/builder get the weighted sendTx and cancel buckets), an explicit
+      QuotaConfig.Tier wins, and a failed tier detection falls back to TierStandard.
+    state: passed
+    evidence: '"t.Fatalf("quota tier = %q, want %q", snapshots[0].Tier, tc.wantTier)" -- pkg/lighter/exchange/account_limits_test.go:39'
+    evidence_level: unit
+  - id: R28.3
+    text: >-
+      Given the README Integrated table, then it states the account tier support per venue
+      (Lighter: standard/plus/advanced/builder detected from accountLimits; the other venues:
+      standard).
+    state: passed
+    evidence: '"t.Errorf("Lighter Account tier %q does not name %s", lighterTier, want)" -- pkg/contract/lighteradapter/readme_test.go:115'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The Lighter adapter detects the account tier on the venue and the Lighter action-quota budget is
+  built from the detected tier.
+
+  ## Rationale
+
+  gec issue #46; tech-lead verdict 2026-12-30.
+
+  ## Acceptance
+
+  Fixture-backed unit tests for the detection, cache, refresh and unknown-value error; quota-tier
+  wiring tests; README row.

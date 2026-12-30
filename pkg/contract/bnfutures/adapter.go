@@ -21,8 +21,8 @@ const (
 )
 
 // Adapter implements contract.Trader, BatchLimiter, CancelAller, DeadManSwitch,
-// PositionReader, LeverageSetter, AccountReader and IncomeReader for Binance
-// USDS-M futures.
+// PositionReader, LeverageSetter, AccountReader, IncomeReader and
+// AccountTierReader for Binance USDS-M futures.
 type Adapter struct {
 	c *futures.Client
 }
@@ -31,14 +31,15 @@ type Adapter struct {
 func New(c *futures.Client) *Adapter { return &Adapter{c: c} }
 
 var (
-	_ contract.Trader         = (*Adapter)(nil)
-	_ contract.BatchLimiter   = (*Adapter)(nil)
-	_ contract.CancelAller    = (*Adapter)(nil)
-	_ contract.DeadManSwitch  = (*Adapter)(nil)
-	_ contract.PositionReader = (*Adapter)(nil)
-	_ contract.LeverageSetter = (*Adapter)(nil)
-	_ contract.AccountReader  = (*Adapter)(nil)
-	_ contract.IncomeReader   = (*Adapter)(nil)
+	_ contract.Trader            = (*Adapter)(nil)
+	_ contract.BatchLimiter      = (*Adapter)(nil)
+	_ contract.CancelAller       = (*Adapter)(nil)
+	_ contract.DeadManSwitch     = (*Adapter)(nil)
+	_ contract.PositionReader    = (*Adapter)(nil)
+	_ contract.LeverageSetter    = (*Adapter)(nil)
+	_ contract.AccountReader     = (*Adapter)(nil)
+	_ contract.IncomeReader      = (*Adapter)(nil)
+	_ contract.AccountTierReader = (*Adapter)(nil)
 )
 
 // accountAsset is the collateral asset AccountReader reports; the venue settles
@@ -405,6 +406,12 @@ func (a *Adapter) Account(ctx context.Context) (contract.Account, error) {
 		Available: sum.AvailableBalance,
 		At:        at,
 	}, nil
+}
+
+// AccountTier reports the venue account tier. This venue has no tier concept,
+// so it reports the neutral standard tier without a network call.
+func (*Adapter) AccountTier(context.Context) (contract.AccountTier, error) {
+	return contract.AccountTierStandard, nil
 }
 
 // Income lists the venue's income-history rows (realized PnL, fees, funding,
