@@ -1,0 +1,60 @@
+id: R27
+title: "The shared contract carries an optional AccountTierReader capability and every adapter reports a tier, standard where the venue has none"
+statement: >-
+  Given pkg/contract, when an adapter implements the optional AccountTierReader capability, then it
+  returns a typed AccountTier (standard, plus, advanced or builder); an adapter whose venue has no
+  tier concept implements AccountTierReader and returns AccountTierStandard with no network call.
+rationale: >-
+  Owner request 2026-12-30 (algoboy-kevin/go-exchange-connector issue #46); tech-lead verdict
+  2026-12-30: optional capability interface AccountTierReader{AccountTier(ctx) (AccountTier,
+  error)} mirroring BatchLimiter/CancelAller, contract.Account untouched; neutral-for-no-tier
+  venues return AccountTierStandard, nil with zero HTTP calls.
+priority: must
+phase: "0.20.0"
+state: done
+features: ['F15']
+needs: []
+blocked: false
+criteria:
+  - id: R27.1
+    text: >-
+      Given pkg/contract, then AccountTier with the constants AccountTierStandard, AccountTierPlus,
+      AccountTierAdvanced and AccountTierBuilder (string values standard, plus, advanced, builder)
+      and the optional AccountTierReader interface with AccountTier(ctx context.Context)
+      (AccountTier, error) exist, and contract.Account, AccountReader and the existing interfaces
+      are unchanged.
+    state: passed
+    evidence: '"t.Errorf("AccountTier %q = %q, want %q", c.tier, string(c.tier), c.want)" -- pkg/contract/accounttier_test.go:30'
+    evidence_level: unit
+  - id: R27.2
+    text: >-
+      Given the Hyperliquid, Binance USD-M futures, Binance spot and Aster adapters, then each
+      implements contract.AccountTierReader and returns AccountTierStandard for its venue with no
+      network request issued.
+    state: passed
+    evidence: '"func TestAccountTierReportsStandardWithNoRequest(t *testing.T) {" -- pkg/contract/bnfutures/accounttier_test.go:14'
+    evidence_level: unit
+  - id: R27.3
+    text: >-
+      Given pkg/contract, then the shared conformance check CheckAccountTier(ctx, reader) accepts
+      every valid AccountTier (standard, plus, advanced, builder), rejects an empty or unknown
+      value, and propagates the reader error; every adapter test calls it (the four neutral
+      adapters' standard result is R27.2).
+    state: passed
+    evidence: '"t.Errorf("CheckAccountTier(%q) = nil error, want an error", bad)" -- pkg/contract/accounttier_test.go:64'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The shared venue-neutral contract carries an optional account-tier capability; every adapter
+  reports a tier, and venues without a tier concept report the neutral standard.
+
+  ## Rationale
+
+  gec issue #46 and the owner ruling that the surface must be monotone across brokers with and
+  without account types, with one shared interface and code pattern so the next broker integration
+  implements the same small surface.
+
+  ## Acceptance
+
+  Unit tests in pkg/contract and in each adapter; the neutral path makes no network call.

@@ -6,6 +6,61 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.20.0] — 2026-12-30
+
+The account type / tier dimension across the venue-neutral contract (gec #46, S6, R27, R28, F15):
+every adapter now reports the account tier — Lighter detects it from `accountLimits.user_tier` and
+builds its action-quota budget from it, while the venues with no tier concept report the neutral
+`standard`. **Additive**: `pkg/contract` gains the optional `AccountTierReader` capability; no
+existing interface or behaviour changes; `contract.Account`, `AccountReader` and
+`pkg/lighter/quota.go` bucket math/limits/Tier strings are untouched (tech-lead guardrails).
+
+### Added
+- `pkg/contract`: `AccountTier` (`AccountTierStandard = "standard"`, `AccountTierPlus = "plus"`,
+  `AccountTierAdvanced = "advanced"`, `AccountTierBuilder = "builder"`), the optional
+  `AccountTierReader` interface (`AccountTier(ctx) (AccountTier, error)`), `ValidAccountTier` and the
+  shared conformance check `CheckAccountTier(ctx, reader)`.
+- `pkg/lighter`: `AccountLimits` (`user_tier`, `user_tier_name`), `AccountLimits.Tier()` (standard /
+  plus / advanced + legacy `premium` -> advanced / builder; unknown -> `*lighter.UnknownTierError`),
+  `AccountLimitsRequest{AccountIndex, Authorization}` and `Client.AccountLimits`.
+- `pkg/lighter/exchange`: `Config.QuotaConfig` — the quota tier is the detected tier when the caller
+  has not set one (explicit `Config.Quota` wins, then explicit `QuotaConfig.Tier`, then the detected
+  tier, then `TierStandard` on a failed/unknown detection); `Client.AccountLimits(ctx)` signs the
+  auth token and charges the quota.
+- `pkg/contract/lighteradapter`: `Adapter.AccountTier(ctx)` (detected once, cached) and the
+  Lighter-only `RefreshTier(ctx)`.
+- `pkg/contract/hladapter`, `bnfutures`, `bnspot`, `asfutures`: `AccountTier(ctx)` returns
+  `AccountTierStandard, nil` with **no network call** (`asfutures.Adapter` is an alias of
+  `bnfutures.Adapter` and inherits the method).
+- README Integrated table: `Account tier` column per venue (Lighter detected from accountLimits;
+  the other venues standard; Polymarket — no contract adapter).
+- `docs/specs/S6-account-tier-contract.md` (implemented), R27, R28, F15; `david gate --phase 0.20.0`
+  accepted.
+
+### Measured
+- Unit evidence: `pkg/contract` conformance tests (constants, optional-capability assertion,
+  `CheckAccountTier` accept/reject/error propagation); `lighteradapter` mapping table
+  standard/plus/advanced/premium/builder, cache (second call does not re-read), `RefreshTier`
+  re-read, unknown `user_tier` typed error + not cached, venue refusal propagated; `exchange`
+  detected-tier quota buckets (standard 1 bucket, plus/advanced/premium/builder 3 buckets), explicit
+  tier and explicit `Quota` precedence, failed detection -> standard 60/min; the four neutral
+  adapters assert zero HTTP requests (counting `httptest` server / nil client).
+- No live venue call: `accountLimits` fields are fixture-backed from docs.lighter.xyz (OpenAPI);
+  the tier read at `exchange.New` is uncharged by the action budget (it precedes the budget it
+  selects).
+
+### In scope not yet landed
+- Fee tiers, latency fields, `POST /changeAccountTier` switching and the volume-quota balance are
+  out of scope per S6; the tier is read-only today.
+- Binance/Aster/Hyperliquid tier detection if any of those venues later exposes a tier the
+  connector relies on.
+
+### Known limits at cut
+- Lighter's tier detection has not been exercised against the live testnet (`accountLimits` was
+  not queried live in this release; fixtures only).
+- `exchange.New` now issues one authenticated `GET /api/v1/accountLimits` when no explicit quota or
+  tier is configured (non-fatal: errors fall back to `TierStandard`).
+
 ## [0.19.0] — 2026-12-30
 
 Lighter (`zkLighter`) becomes the third integrated venue: perp market data (REST + WebSocket), signed
