@@ -445,8 +445,8 @@ func TestAccountReadRequestsValidateBeforeSending(t *testing.T) {
 	if _, err := c.AccountActiveOrders(ctx, AccountActiveOrdersRequest{MarketType: "futures"}); !IsValidation(err) {
 		t.Fatalf("activeOrders market_type error = %v, want IsValidation", err)
 	}
-	if len(v.calls) != 2 {
-		t.Fatalf("invalid requests sent %d calls, want only the 2 client constructor reads", len(v.calls))
+	if len(v.calls) != 3 {
+		t.Fatalf("invalid requests sent %d calls, want only the 3 client constructor reads", len(v.calls))
 	}
 }
 

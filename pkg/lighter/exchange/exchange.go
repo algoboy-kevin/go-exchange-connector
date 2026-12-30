@@ -45,8 +45,13 @@ type Config struct {
 	HTTPTimeout  time.Duration // applied when HTTP is nil or carries no timeout; zero selects 10s
 
 	// Quota is the action-quota budget every request is charged to; nil builds
-	// a Standard-tier one.
+	// one from QuotaConfig.
 	Quota *lighter.Quota
+
+	// QuotaConfig configures the budget New builds when Quota is nil. An empty
+	// Tier selects the account tier detected from accountLimits; an explicit
+	// Tier wins over detection.
+	QuotaConfig lighter.QuotaConfig
 
 	// ConfirmTimeout bounds the wait for a signed transaction's venue status;
 	// zero selects 5s. ConfirmInterval is the read spacing while the venue
@@ -85,26 +90,17 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 		return nil, err
 	}
 	hc := buildHTTPClient(cfg.HTTP, cfg.HTTPTimeout)
-	quota := cfg.Quota
-	if quota == nil {
-		built, err := lighter.NewQuota(lighter.QuotaConfig{Tier: lighter.TierStandard})
-		if err != nil {
-			return nil, err
-		}
-		quota = built
-	}
-	rest, err := lighter.New(lighter.Config{
+	probe, err := lighter.New(lighter.Config{
 		Network: cfg.Network,
 		BaseURL: cfg.BaseURL,
 		HTTP:    hc,
-		Quota:   quota,
 	})
 	if err != nil {
 		return nil, err
 	}
 	chainID := cfg.ChainID
 	if chainID == 0 {
-		chainID = rest.ChainID()
+		chainID = probe.ChainID()
 	}
 	signer, err := lighter.NewSigner(lighter.SignerConfig{
 		APIKey:       cfg.APIKey,
@@ -114,6 +110,19 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 	})
 	if err != nil {
 		return nil, &lighter.ConfigError{Reason: "api key is not a usable signing key"}
+	}
+	quota, err := newQuota(ctx, cfg, probe, signer)
+	if err != nil {
+		return nil, err
+	}
+	rest, err := lighter.New(lighter.Config{
+		Network: cfg.Network,
+		BaseURL: cfg.BaseURL,
+		HTTP:    hc,
+		Quota:   quota,
+	})
+	if err != nil {
+		return nil, err
 	}
 	// pkg/lighter.Signer covers the L2 order forms only; S5's L2UpdateLeverage
 	// and L2UpdateMargin are signed by the same SDK client construction.

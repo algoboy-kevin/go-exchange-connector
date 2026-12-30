@@ -48,11 +48,12 @@ type venueCall struct {
 }
 
 type venueRoutes struct {
-	markets     func(http.ResponseWriter, venueCall)
-	nonce       func(http.ResponseWriter, venueCall)
-	sendTx      func(http.ResponseWriter, venueCall)
-	sendTxBatch func(http.ResponseWriter, venueCall)
-	tx          func(http.ResponseWriter, venueCall)
+	markets       func(http.ResponseWriter, venueCall)
+	nonce         func(http.ResponseWriter, venueCall)
+	accountLimits func(http.ResponseWriter, venueCall)
+	sendTx        func(http.ResponseWriter, venueCall)
+	sendTxBatch   func(http.ResponseWriter, venueCall)
+	tx            func(http.ResponseWriter, venueCall)
 }
 
 type fakeVenue struct {
@@ -80,6 +81,12 @@ func (v *fakeVenue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		replyJSON(w, http.StatusOK, map[string]any{"code": 200, "nonce": testSeedNonce})
+	case "/api/v1/accountLimits":
+		if v.routes.accountLimits != nil {
+			v.routes.accountLimits(w, call)
+			return
+		}
+		reply(w, http.StatusNotFound, `{"code":20000,"message":"unknown path"}`)
 	case "/api/v1/sendTx":
 		v.routes.sendTx(w, call)
 	case "/api/v1/sendTxBatch":
