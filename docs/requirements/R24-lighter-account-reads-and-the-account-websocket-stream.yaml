@@ -45,7 +45,7 @@ criteria:
       Given a live Lighter testnet account, then the account read and one account-channel message
       are observed and recorded in S5.
     state: passed
-    evidence: '"`AccountEvent{IsSnapshot:true, FrameID:2, ConnID:1, Account:674, Assets:2, Positions:1, Trades:0, FundingHistories:0, TransactionTime:1798600516741 ms}`" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:161'
+    evidence: '"`AccountEvent{IsSnapshot:true, FrameID:2, ConnID:1, Account:674, Assets:2, Positions:1, Trades:0, FundingHistories:0, TransactionTime:1798600516741 ms}`" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:186'
     evidence_level: integration
 body: |
   ## Statement
