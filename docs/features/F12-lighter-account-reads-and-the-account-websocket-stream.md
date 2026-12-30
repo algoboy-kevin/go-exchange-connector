@@ -2,7 +2,7 @@
 id: F12
 title: "Lighter account reads and the account WebSocket stream"
 layer: "execution"
-state: planned
+state: shipped
 needs: ['F2']
 optional_needs: []
 specs: ['S5']
