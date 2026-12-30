@@ -3,7 +3,7 @@ id: S5
 title: "Lighter venue contract: endpoints, integer scaling, signed transactions, nonce lane and action quota"
 summary: "The Lighter (zkLighter) perp DEX contract for pkg/lighter and pkg/lighter/exchange: base URLs and chain IDs, REST reads and WebSocket channels, integer price/size scaling, signed transaction types and the per-API-key nonce lane, account channels, the weighted rolling-minute action-quota buckets and error codes."
 state: implemented
-requirements: ['R22', 'R23', 'R24', 'R25', 'R26']
+requirements: ['R22', 'R23', 'R24', 'R25', 'R26', 'R29']
 needs: []
 paths: ['pkg/lighter/', 'pkg/lighter/exchange/', 'pkg/contract/lighteradapter/']
 blocked: false
@@ -314,3 +314,17 @@ green; 35 top-level tests):
   — the row names `pkg/lighter`, `pkg/lighter/exchange`, `pkg/contract/lighteradapter`. Repo
   gates: `go test -count=1 ./pkg/contract/... ./pkg/lighter/...` all ok; `go vet ./...` and
   `gofmt -l .` empty; `david validate` 53 files 0 problems; `david check` 0 errors, 0 warnings.
+
+### Funding history (amended 2026-12-30, R29 / gec #60)
+
+`GET /api/v1/fundings` (public, no Authorization header) — query `market_id` (required, int),
+`resolution` (`1h` | `1d`), `start_timestamp` (inclusive, Unix ms, 0..5000000000000, seconds also
+accepted by the venue), `end_timestamp` (Unix ms), `count_back` (backward-window hint when
+`start_timestamp` is 0). Response: `{code, message, resolution, fundings: [{timestamp (Unix
+seconds), value, rate, direction: "long"|"short"}]}` — at most 750 entries per call.
+Go API: `Client.Fundings(ctx, FundingsRequest) (Fundings, error)`; `FundingsRequest{MarketID int,
+Resolution string, StartTimestamp, EndTimestamp, CountBack int64}`; `Fundings{Code int, Message
+string, Resolution string, Fundings []Funding}`; `Funding{Timestamp int64, Value Decimal, Rate
+Decimal, Direction string}`. Validation mirrors `Candles` (resolution enum, timestamp bounds,
+start <= end, count_back >= 0); quota and error semantics as the other market-data reads; docs
+https://docs.lighter.xyz/api/funding/fundings.md.

@@ -6,6 +6,34 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.21.0] — 2026-12-30
+
+Lighter funding history: `pkg/lighter` reads `GET /api/v1/fundings` (R29, F16, S5 amended, gec #60).
+Unblocks go-market-beta v0.6.0 R30 — the 7-day funding carry (`Funding7dAPR`) for Lighter listings.
+
+### Added
+- `pkg/lighter`: `FundingsRequest{MarketID, Resolution, StartTimestamp, EndTimestamp, CountBack}`,
+  `Client.Fundings(ctx, FundingsRequest) (Fundings, error)` and the typed response
+  `Fundings{Code, Message, Resolution, Fundings []Funding}` / `Funding{Timestamp (Unix seconds),
+  Value Decimal, Rate Decimal, Direction string}` — exact decimal strings, strict exact-key decode.
+- Validation mirroring `Candles`: resolution `1h`|`1d`, timestamps 0..5000000000000,
+  `start_timestamp <= end_timestamp`, `count_back >= 0`, `market_id >= 0`; an invalid request is
+  refused before any HTTP call.
+- Public request (no `Authorization` header), charged to the action quota like the other
+  market-data reads, 429 classified as rate-limited without retry.
+- S5 records the endpoint and the response shape.
+
+### Measured
+- Fixture-backed tests: 3-entry history decode (long/short directions, exact decimals) and query
+  assertion; empty list; 11 invalid-argument cases with 0 requests; quota charge; 429
+  classification; the no-float-fields type guard covers `Fundings`/`Funding`.
+- `go test -race ./pkg/lighter` green; `david validate` 59 files / 0 problems, `david check`
+  0 errors / 0 warnings.
+
+### Not verified
+- The `/api/v1/fundings` response was decoded from the documented OpenAPI shape, not from a live
+  Lighter mainnet/testnet call.
+
 ## [0.20.1] — 2026-12-30
 
 Patch release: two fixes in the Lighter pieces released in 0.19.0/0.20.0 — the confirmation budget vs
