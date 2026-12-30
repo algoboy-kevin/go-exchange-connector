@@ -2,7 +2,7 @@
 id: F14
 title: "Lighter contract adapter behind the venue-neutral contract"
 layer: "contract"
-state: planned
+state: shipped
 needs: ['F3']
 optional_needs: []
 specs: ['S5']

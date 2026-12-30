@@ -2,7 +2,7 @@
 id: S5
 title: "Lighter venue contract: endpoints, integer scaling, signed transactions, nonce lane and action quota"
 summary: "The Lighter (zkLighter) perp DEX contract for pkg/lighter and pkg/lighter/exchange: base URLs and chain IDs, REST reads and WebSocket channels, integer price/size scaling, signed transaction types and the per-API-key nonce lane, account channels, the weighted rolling-minute action-quota buckets and error codes."
-state: draft
+state: implemented
 requirements: ['R22', 'R23', 'R24', 'R25', 'R26']
 needs: []
 paths: ['pkg/lighter/', 'pkg/lighter/exchange/', 'pkg/contract/lighteradapter/']

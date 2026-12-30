@@ -13,7 +13,7 @@ rationale: >-
   behind the shared contract.
 priority: must
 phase: "0.19.0"
-state: draft
+state: done
 features: ['F14']
 needs: []
 blocked: false
