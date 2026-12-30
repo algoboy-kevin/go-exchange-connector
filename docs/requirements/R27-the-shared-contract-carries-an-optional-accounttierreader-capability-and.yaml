@@ -11,7 +11,7 @@ rationale: >-
   venues return AccountTierStandard, nil with zero HTTP calls.
 priority: must
 phase: "0.20.0"
-state: draft
+state: done
 features: ['F15']
 needs: []
 blocked: false

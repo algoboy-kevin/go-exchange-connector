@@ -2,7 +2,7 @@
 id: S6
 title: "Account tier contract"
 summary: "The venue-neutral AccountTier / AccountTierReader surface every adapter exposes, detection per venue, and the Lighter quota wiring."
-state: draft
+state: implemented
 requirements: ['R27', 'R28']
 needs: []
 paths: ['pkg/contract', 'pkg/contract/hladapter', 'pkg/contract/bnfutures', 'pkg/contract/bnspot', 'pkg/contract/asfutures', 'pkg/contract/lighteradapter', 'pkg/lighter/exchange']

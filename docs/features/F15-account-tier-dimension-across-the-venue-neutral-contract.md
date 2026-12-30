@@ -2,7 +2,7 @@
 id: F15
 title: "Account tier dimension across the venue-neutral contract"
 layer: "contract"
-state: planned
+state: shipped
 needs: ['F3']
 optional_needs: []
 specs: ['S6']
