@@ -14,6 +14,7 @@ import (
 	"time"
 
 	connector "github.com/algoboy-kevin/go-exchange-connector"
+	ws "github.com/algoboy-kevin/go-exchange-connector/pkg/websocket"
 	coderws "github.com/coder/websocket"
 )
 
@@ -531,6 +532,16 @@ func TestStreamReconnectReplaysSubscriptionsAndStampsConnID(t *testing.T) {
 		disconnectErr = err
 		disconnectMu.Unlock()
 	})
+	var statusMu sync.Mutex
+	streamConnects := 0
+	s.SetOnStatusChange(func(st ws.ConnectionStatus) {
+		if st != ws.StatusConnected {
+			return
+		}
+		statusMu.Lock()
+		streamConnects++
+		statusMu.Unlock()
+	})
 	startStream(t, s)
 
 	first := waitSubscribed(t, v, 0, 3)
@@ -553,7 +564,14 @@ func TestStreamReconnectReplaysSubscriptionsAndStampsConnID(t *testing.T) {
 	}
 
 	v.closeGen(0)
-	waitFor(t, "second connection", 3*time.Second, func() bool { return v.numConns() >= 2 })
+	// R22.6: the venue accepts the redial before the client finishes its
+	// handshake, so only the stream's own connected notice pins the ConnID stamp.
+	waitFor(t, "second connection", 3*time.Second, func() bool {
+		statusMu.Lock()
+		connects := streamConnects
+		statusMu.Unlock()
+		return v.numConns() >= 2 && connects >= 2
+	})
 	if s.ConnID() != 2 {
 		t.Fatalf("ConnID after reconnect = %d, want 2", s.ConnID())
 	}
