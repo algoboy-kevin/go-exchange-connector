@@ -1266,3 +1266,124 @@ func TestConcurrentPlacesTakeDistinctLaneNonces(t *testing.T) {
 		t.Fatalf("lane next = %d, want %d", next, testSeedNonce+places)
 	}
 }
+
+func TestConfirmBudgetHonoursPredictedExecutionTime(t *testing.T) {
+	t.Run("prediction longer than ConfirmTimeout resolves the accepted transaction", func(t *testing.T) {
+		var sentAt time.Time
+		var mu sync.Mutex
+		v := startVenue(t, venueRoutes{
+			sendTx: func(w http.ResponseWriter, _ venueCall) {
+				mu.Lock()
+				sentAt = time.Now()
+				mu.Unlock()
+				reply(w, http.StatusOK, sendTxAccepted("hash-predicted", 400))
+			},
+			tx: func(w http.ResponseWriter, call venueCall) {
+				mu.Lock()
+				elapsed := time.Since(sentAt)
+				mu.Unlock()
+				status, info := int64(TxStatusPending), ""
+				if elapsed >= 150*time.Millisecond {
+					status, info = TxStatusExecuted, restingEventInfo
+				}
+				reply(w, http.StatusOK, txResponse(call.Query.Get("value"), 14, status, testSeedNonce, info))
+			},
+		})
+		c := exchangeClient(t, v, func(cfg *Config) {
+			cfg.ConfirmTimeout = 40 * time.Millisecond
+			cfg.ConfirmInterval = 10 * time.Millisecond
+		})
+		res, err := c.Place(context.Background(), ethBuyLimit(1234))
+		if err != nil {
+			t.Fatalf("Place returned %v; the venue accepted the transaction and predicted 400ms", err)
+		}
+		if res.Status != StatusResting {
+			t.Fatalf("result = %+v, want resting: the confirmation budget must honour the 400ms prediction", res)
+		}
+	})
+	t.Run("still pending at the predicted budget is uncertain", func(t *testing.T) {
+		v := startVenue(t, venueRoutes{
+			sendTx: acceptedSendTx("hash-predicted-pending", 250),
+			tx: func(w http.ResponseWriter, call venueCall) {
+				reply(w, http.StatusOK, txResponse(call.Query.Get("value"), 14, TxStatusPending, testSeedNonce, ""))
+			},
+		})
+		c := exchangeClient(t, v, func(cfg *Config) {
+			cfg.ConfirmTimeout = 40 * time.Millisecond
+			cfg.ConfirmInterval = 10 * time.Millisecond
+		})
+		start := time.Now()
+		res, err := c.Place(context.Background(), ethBuyLimit(1234))
+		elapsed := time.Since(start)
+		if !IsUncertain(err) || res.Status != StatusUnknown {
+			t.Fatalf("result = %+v, err = %v; want unknown and IsUncertain", res, err)
+		}
+		if !strings.Contains(res.Reason, "still pending after 250ms") {
+			t.Fatalf("reason = %q, want the 250ms predicted budget named", res.Reason)
+		}
+		if elapsed < 200*time.Millisecond {
+			t.Fatalf("confirmation gave up after %v, want the 250ms predicted budget", elapsed)
+		}
+	})
+	t.Run("context cancellation aborts the predicted wait", func(t *testing.T) {
+		v := startVenue(t, venueRoutes{
+			sendTx: acceptedSendTx("hash-predicted-cancel", 3000),
+			tx: func(w http.ResponseWriter, call venueCall) {
+				reply(w, http.StatusOK, txResponse(call.Query.Get("value"), 14, TxStatusPending, testSeedNonce, ""))
+			},
+		})
+		c := exchangeClient(t, v, func(cfg *Config) {
+			cfg.ConfirmTimeout = 40 * time.Millisecond
+			cfg.ConfirmInterval = 10 * time.Millisecond
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		res, err := c.Place(ctx, ethBuyLimit(1234))
+		elapsed := time.Since(start)
+		if !IsUncertain(err) || res.Status != StatusUnknown || !strings.Contains(res.Reason, "confirmation interrupted") {
+			t.Fatalf("result = %+v, err = %v; want unknown and IsUncertain interrupted", res, err)
+		}
+		if elapsed >= time.Second {
+			t.Fatalf("cancelled confirmation ran %v, want an abort inside the 30ms context", elapsed)
+		}
+		if got := len(v.callsTo("/api/v1/tx")); got != 0 {
+			t.Fatalf("tx lookups = %d, want 0: the cancellation arrives before the predicted poll", got)
+		}
+	})
+	t.Run("batch prediction longer than ConfirmTimeout resolves every item", func(t *testing.T) {
+		var sentAt time.Time
+		var mu sync.Mutex
+		v := startVenue(t, venueRoutes{
+			sendTxBatch: func(w http.ResponseWriter, _ venueCall) {
+				mu.Lock()
+				sentAt = time.Now()
+				mu.Unlock()
+				reply(w, http.StatusOK, sendTxBatchAccepted([]string{"hash-batch-predicted-1", "hash-batch-predicted-2"}, 400))
+			},
+			tx: func(w http.ResponseWriter, call venueCall) {
+				mu.Lock()
+				elapsed := time.Since(sentAt)
+				mu.Unlock()
+				status, info := int64(TxStatusPending), ""
+				if elapsed >= 150*time.Millisecond {
+					status, info = TxStatusExecuted, restingEventInfo
+				}
+				reply(w, http.StatusOK, txResponse(call.Query.Get("value"), 14, status, testSeedNonce, info))
+			},
+		})
+		c := exchangeClient(t, v, func(cfg *Config) {
+			cfg.ConfirmTimeout = 40 * time.Millisecond
+			cfg.ConfirmInterval = 10 * time.Millisecond
+		})
+		results, err := c.PlaceOrders(context.Background(), []OrderRequest{ethBuyLimit(1), ethBuyLimit(2)})
+		if err != nil {
+			t.Fatalf("PlaceOrders returned %v; the venue accepted both transactions and predicted 400ms", err)
+		}
+		for i, res := range results {
+			if res.Status != StatusResting {
+				t.Fatalf("result[%d] = %+v, want resting: the batch confirmation budget must honour the 400ms prediction", i, res)
+			}
+		}
+	})
+}

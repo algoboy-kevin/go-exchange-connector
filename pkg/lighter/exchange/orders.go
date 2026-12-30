@@ -560,7 +560,7 @@ func (c *Client) submitBatch(ctx context.Context, txTypes []lighter.TxType, prep
 		if i == 0 {
 			wait = c.firstConfirmWait(out.PredictedExecutionTimeMs)
 		}
-		items, err := c.resolveHash(ctx, hash, wait, sub.sentAt, sub.ackAt)
+		items, err := c.resolveHash(ctx, hash, out.PredictedExecutionTimeMs, wait, sub.sentAt, sub.ackAt)
 		if err != nil {
 			results = append(results, unknownItem(tx, item, err))
 			if firstError == nil {
@@ -578,11 +578,11 @@ func (c *Client) resolveSigned(ctx context.Context, signed *lighter.SignedTx, su
 	if hash == "" {
 		return nil, &UncertainError{Reason: "venue accepted the transaction without a tx hash"}
 	}
-	return c.resolveHash(ctx, hash, c.firstConfirmWait(sub.predictedMs), sub.sentAt, sub.ackAt)
+	return c.resolveHash(ctx, hash, sub.predictedMs, c.firstConfirmWait(sub.predictedMs), sub.sentAt, sub.ackAt)
 }
 
-func (c *Client) resolveHash(ctx context.Context, hash string, initialWait time.Duration, sentAt, ackAt time.Time) ([]Result, error) {
-	tx, err := c.confirm(ctx, hash, initialWait)
+func (c *Client) resolveHash(ctx context.Context, hash string, predictedMs int64, initialWait time.Duration, sentAt, ackAt time.Time) ([]Result, error) {
+	tx, err := c.confirm(ctx, hash, c.confirmBudget(predictedMs), initialWait)
 	if err != nil {
 		return nil, err
 	}
@@ -605,19 +605,23 @@ func submittedHash(signed *lighter.SignedTx, sub submission) string {
 	return signed.TxHash
 }
 
+func (c *Client) confirmBudget(predictedMs int64) time.Duration {
+	budget := c.confirmTimeout
+	if predicted := time.Duration(predictedMs) * time.Millisecond; predicted > budget {
+		budget = predicted
+	}
+	return budget
+}
+
 func (c *Client) firstConfirmWait(predictedMs int64) time.Duration {
 	if predictedMs <= 0 {
 		return c.confirmInterval
 	}
-	wait := time.Duration(predictedMs) * time.Millisecond
-	if wait > c.confirmTimeout {
-		return c.confirmTimeout
-	}
-	return wait
+	return time.Duration(predictedMs) * time.Millisecond
 }
 
-func (c *Client) confirm(ctx context.Context, hash string, initialWait time.Duration) (Tx, error) {
-	deadline := time.Now().Add(c.confirmTimeout)
+func (c *Client) confirm(ctx context.Context, hash string, budget time.Duration, initialWait time.Duration) (Tx, error) {
+	deadline := time.Now().Add(budget)
 	wait := initialWait
 	for {
 		if wait > 0 {
@@ -640,7 +644,7 @@ func (c *Client) confirm(ctx context.Context, hash string, initialWait time.Dura
 			if readErr != nil {
 				return Tx{}, &UncertainError{Reason: "transaction " + hash + " could not be read", Err: readErr}
 			}
-			return Tx{}, &UncertainError{Reason: "transaction " + hash + " is still pending after " + c.confirmTimeout.String()}
+			return Tx{}, &UncertainError{Reason: "transaction " + hash + " is still pending after " + budget.String()}
 		}
 		wait = c.confirmInterval
 		if wait > remaining {

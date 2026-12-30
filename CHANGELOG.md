@@ -6,6 +6,39 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.20.1] — 2026-12-30
+
+Patch release: two fixes in the Lighter pieces released in 0.19.0/0.20.0 — the confirmation budget vs
+the venue's `predicted_execution_time_ms` (R23.5) and the reconnect test flake (R22.6). No new
+requirement phase; R22 and R23 are done (6/6 and 5/5), F10 and F11 shipped again; `david gate
+--phase 0.19.0` and `--phase 0.20.0` accepted on the merged tree; `david validate` 57 files /
+0 problems, `david check` 0 errors / 0 warnings.
+
+### Fixed
+- **GEC-R23 `ConfirmTimeout` vs `predicted_execution_time_ms`** — `pkg/lighter/exchange` cut the
+  confirmation budget at `ConfirmTimeout` (5 s default) even when the venue predicted a longer
+  execution (`predicted_execution_time_ms` ~20 s under testnet load on run 1), so an accepted
+  transaction could read `StatusUnknown` + `IsUncertain` while the venue still reported pending.
+  `orders.go` now computes `confirmBudget = max(ConfirmTimeout, predicted_execution_time_ms)` for
+  the deadline and lets the first `GET /api/v1/tx` poll wait the venue's full predicted window;
+  still-pending at that budget stays `IsUncertain`, context cancellation still aborts, and batch
+  submissions pass their prediction too. No new public API or config knob; `ConfirmTimeout` stays
+  the floor. Card `t_65debe70` (R23.5), commit `8c49c4d`; test
+  `TestConfirmBudgetHonoursPredictedExecutionTime` (4 subtests: predicted > timeout resolves to
+  `resting`; still pending at the predicted budget is uncertain; ctx cancel aborts with zero polls;
+  batch prediction resolves every item).
+- **GEC-R22 reconnect test flake** — `TestStreamReconnectReplaysSubscriptionsAndStampsConnID`
+  (`pkg/lighter/ws_test.go`, `ConnID after reconnect = 1, want 2`) flaked under `-race` (9/50 in a
+  local repro). Test synchronisation defect, not a stream defect: the test waited on the fake
+  venue's server-side accept counter, which advances before the client's handshake returns and
+  stamps the new generation. The test now also waits on the stream's `StatusConnected` notice;
+  assertion unchanged, no sleep, `ws.go` unchanged. Card `t_9df313c7` (R22.6), commit `bed0d08`;
+  R22.2/R22.3/R22.4 evidence lines rebased for the added test lines.
+
+### Not verified in this patch
+- Not exercised against the live Lighter testnet (fixture-backed tests only; the ~20 s prediction
+  was observed in the R23.4 probe recorded in S5).
+
 ## [0.20.0] — 2026-12-30
 
 The account type / tier dimension across the venue-neutral contract (gec #46, S6, R27, R28, F15):
