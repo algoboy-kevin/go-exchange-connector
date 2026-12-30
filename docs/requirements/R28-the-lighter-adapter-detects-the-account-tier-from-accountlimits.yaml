@@ -26,8 +26,8 @@ criteria:
       standard, plus or advanced (or legacy premium), then AccountTier reports the mapped neutral
       AccountTier; a second call does not re-read the venue; RefreshTier re-reads and updates it; an
       unknown user_tier value is a typed error rather than a silent standard.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"t.Fatalf("AccountTier error = %v, want a *lighter.UnknownTierError", err)" -- pkg/contract/lighteradapter/accounttier_test.go:144'
     evidence_level: unit
   - id: R28.2
     text: >-
@@ -35,16 +35,16 @@ criteria:
       quota tier is the detected account tier (standard keeps the 60/min general bucket only;
       plus/advanced/builder get the weighted sendTx and cancel buckets), an explicit
       QuotaConfig.Tier wins, and a failed tier detection falls back to TierStandard.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"t.Fatalf("quota tier = %q, want %q", snapshots[0].Tier, tc.wantTier)" -- pkg/lighter/exchange/account_limits_test.go:39'
     evidence_level: unit
   - id: R28.3
     text: >-
       Given the README Integrated table, then it states the account tier support per venue
       (Lighter: standard/plus/advanced/builder detected from accountLimits; the other venues:
       standard).
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"t.Errorf("Lighter Account tier %q does not name %s", lighterTier, want)" -- pkg/contract/lighteradapter/readme_test.go:115'
     evidence_level: unit
 body: |
   ## Statement

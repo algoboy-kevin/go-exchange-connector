@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/algoboy-kevin/go-exchange-connector/pkg/contract"
@@ -23,21 +24,27 @@ const perpMarketType = "perp"
 const defaultOrderExpiry = 28 * 24 * time.Hour
 
 // Adapter implements contract.Trader, BatchLimiter, CancelAller,
-// PositionReader, AccountReader and LeverageSetter for Lighter perps.
+// PositionReader, AccountReader, LeverageSetter and AccountTierReader for
+// Lighter perps.
 type Adapter struct {
 	c *exchange.Client
+
+	tierMu  sync.Mutex
+	tier    contract.AccountTier
+	hasTier bool
 }
 
 // New wraps a configured Lighter execution client.
 func New(c *exchange.Client) *Adapter { return &Adapter{c: c} }
 
 var (
-	_ contract.Trader         = (*Adapter)(nil)
-	_ contract.BatchLimiter   = (*Adapter)(nil)
-	_ contract.CancelAller    = (*Adapter)(nil)
-	_ contract.PositionReader = (*Adapter)(nil)
-	_ contract.AccountReader  = (*Adapter)(nil)
-	_ contract.LeverageSetter = (*Adapter)(nil)
+	_ contract.Trader            = (*Adapter)(nil)
+	_ contract.BatchLimiter      = (*Adapter)(nil)
+	_ contract.CancelAller       = (*Adapter)(nil)
+	_ contract.PositionReader    = (*Adapter)(nil)
+	_ contract.AccountReader     = (*Adapter)(nil)
+	_ contract.LeverageSetter    = (*Adapter)(nil)
+	_ contract.AccountTierReader = (*Adapter)(nil)
 )
 
 // MaxPlaceBatch is Lighter's sendTxBatch limit of 50 transactions.

@@ -360,6 +360,29 @@ func (c *Client) FundingRates(ctx context.Context) (FundingRates, error) {
 	return fetch[FundingRates](ctx, c, "/funding-rates", nil, nil)
 }
 
+// AccountLimitsRequest selects the limits of one account from
+// GET /api/v1/accountLimits; Authorization is the account's signed auth token,
+// which the venue requires.
+type AccountLimitsRequest struct {
+	AccountIndex  int64
+	Authorization string
+}
+
+// AccountLimits reads one account's limits, including its user_tier.
+func (c *Client) AccountLimits(ctx context.Context, req AccountLimitsRequest) (AccountLimits, error) {
+	if req.AccountIndex < 0 {
+		return AccountLimits{}, invalidf("account_index %d is negative", req.AccountIndex)
+	}
+	token := strings.TrimSpace(req.Authorization)
+	if token == "" {
+		return AccountLimits{}, invalidf("accountLimits requires an authorization token")
+	}
+	query := url.Values{}
+	query.Set("account_index", strconv.FormatInt(req.AccountIndex, 10))
+	header := map[string]string{"Authorization": token}
+	return fetch[AccountLimits](ctx, c, "/accountLimits", query, header)
+}
+
 func fetch[T any](ctx context.Context, c *Client, path string, query url.Values, header map[string]string) (T, error) {
 	var out T
 	body, err := c.getRawWithHeader(ctx, path, query, header)
