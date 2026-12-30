@@ -23,20 +23,23 @@ criteria:
       Given pkg/contract/lighteradapter, then Adapter (New(c *exchange.Client) *Adapter) implements
       contract.Trader, BatchLimiter, CancelAller, PositionReader, AccountReader and LeverageSetter,
       matching pkg/contract/hladapter's shape.
-    state: not_run
+    state: passed
+    evidence: '"t.Error("Adapter does not implement contract.Trader")" -- pkg/contract/lighteradapter/adapter_test.go:46'
     evidence_level: unit
   - id: R26.2
     text: >-
       Given contract requests, then symbol, side, TIF (post-only), reduce-only, decimal strings and
       batch limits map to Lighter's request shapes, a per-item rejection is a result with Status
       Rejected, and an unknown outcome wraps ErrUncertain.
-    state: not_run
+    state: passed
+    evidence: '"t.Errorf("tx_info %s = %d, want %d", name, got, value)" -- pkg/contract/lighteradapter/adapter_test.go:159'
     evidence_level: unit
   - id: R26.3
     text: >-
       Given the repository, then README's Integrated table carries a Lighter row and david
       validate/check plus go test ./... pass with the new package.
-    state: not_run
+    state: passed
+    evidence: '"t.Fatal("README Integrated table has no Lighter row")" -- pkg/contract/lighteradapter/readme_test.go:39'
     evidence_level: unit
 body: |
   ## Statement
