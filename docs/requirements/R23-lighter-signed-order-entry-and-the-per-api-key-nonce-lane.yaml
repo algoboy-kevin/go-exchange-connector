@@ -16,7 +16,7 @@ rationale: >-
   2026-12-29: card A (core, signer, nonce lanes) and card D (signed execution) are one requirement.
 priority: must
 phase: "0.19.0"
-state: draft
+state: done
 features: ['F11']
 needs: []
 blocked: false
@@ -50,7 +50,8 @@ criteria:
     text: >-
       Given the Lighter testnet (chain ID 300), then a signed create order and its cancel are
       accepted by the venue and the observed payload shapes are recorded in S5.
-    state: not_run
+    state: passed
+    evidence: '"**R23.4 accepted create + cancel** — 2026-12-30 (WIB), chain 300, account 674 / `api_key_index` 5" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:141'
     evidence_level: integration
 body: |
   ## Statement

@@ -136,8 +136,33 @@ with the same limit.
 - With an unregistered throwaway key (`account_index=1 api_key_index=4`), all four `sendTx` forms and
   `sendTxBatch` return HTTP 400 `{"code":21109,"message":"api key not found"}`; `exchange.Client` maps
   it to `Result{Status: rejected, Code: 21109, Reason: "api key not found"}` with a nil Go error and
-  nonces 0,1,2,3 from the lane. **The accepted create + cancel (R23.4 acceptance) is not yet observed:
-  no registered Lighter testnet API key exists in the environment.**
+  nonces 0,1,2,3 from the lane.
+
+**R23.4 accepted create + cancel** — 2026-12-30 (WIB), chain 300, account 674 / `api_key_index` 5
+(ECDSA, `key_type: 1`), market 4095 ETH (`price_decimals=2 size_decimals=4`):
+
+- `POST /api/v1/sendTx` `tx_type=14` `tx_info={"AccountIndex":674,"ApiKeyIndex":5,"BaseAmount":200,
+  "ClientOrderIndex":270552,"ExpiredAt":1798600869552,"IsAsk":0,"L2TxAttributes":null,"MarketIndex":4095,
+  "Nonce":8,"OrderExpiry":1798603870552,"Price":77326,"ReduceOnly":0,"Sig":"<base64 88 chars>",
+  "TimeInForce":2,"TriggerPrice":0,"Type":0}` (post-only limit 773.26 x 0.0200) → HTTP 200
+  `{"code":200,"tx_hash":"9c213bad…d3577479","predicted_execution_time_ms":1798600270997}` →
+  `Result{TxType:14 Nonce:8 Status:resting OrderIndex:562949951104232 ClientOrderIndex:270552
+  RemainingSize:"0.0200"}`; then `tx_type=15` `tx_info={"AccountIndex":674,"ApiKeyIndex":5,
+  "ExpiredAt":1798600950547,"Index":270552,"L2TxAttributes":null,"MarketIndex":4095,"Nonce":10,
+  "Sig":"<base64 88 chars>"}` → `Result{TxType:15 Nonce:10 Status:canceled
+  OrderIndex:562949951104232}`.
+- Also accepted: L2ModifyOrder (17) `{"BaseAmount":300,"Index":270552,"Price":69593,"Nonce":9, …}` →
+  `resting`, `RemainingSize:"0.0300"`; L2CancelAllOrders (16) `{"Nonce":16,"Time":0,"TimeInForce":0, …}`
+  → `canceled`; `POST /api/v1/sendTxBatch` `tx_types=[14,14]` (nonces 11, 12) → two tx hashes, both
+  `resting`; `tx_types=[15,15]` (nonces 13, 14) → both `canceled`.
+- Venue read-back: `GET /api/v1/tx?by=hash&value=…` → `status 2` (executed) for every hash;
+  `GET /api/v1/apikeys?account_index=674&api_key_index=5` → `nonce 17` (the lane's next nonce after
+  accepted nonces 8..16); `GET /api/v1/account?by=index&value=674` → `collateral 10000.000000`,
+  `pending_order_count 0`, ETH position `0.0000` — unchanged by the probe.
+- Note: an accepted `sendTx` carries the literal `message` `{"ratelimit": "didn't use volume quota"}`
+  with `code 200` (not an error); `predicted_execution_time_ms` was ~200 ms ahead normally but ~20 s
+  ahead once under testnet sequencer load, and the client waits `min(predicted, ConfirmTimeout)`
+  before its first `GET /api/v1/tx` poll.
 
 **R24.4 — account probe**: not yet recorded (card E).
 
