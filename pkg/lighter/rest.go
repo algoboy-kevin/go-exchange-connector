@@ -14,7 +14,7 @@ const (
 	orderBooksMaxLimit   = 250
 	recentTradesMaxLimit = 100
 	tradesMaxLimit       = 100
-	maxCandleTimestampMs = int64(5_000_000_000_000)
+	maxTimestampMs       = int64(5_000_000_000_000)
 	minSigFigs           = 2
 	maxSigFigs           = 6
 )
@@ -321,10 +321,10 @@ func (r CandlesRequest) query() (url.Values, error) {
 	if err := validateOption("resolution", r.Resolution, candleResolutions); err != nil {
 		return nil, err
 	}
-	if err := validateCandleTimestamp("start_timestamp", r.StartTimestamp); err != nil {
+	if err := validateTimestamp("start_timestamp", r.StartTimestamp); err != nil {
 		return nil, err
 	}
-	if err := validateCandleTimestamp("end_timestamp", r.EndTimestamp); err != nil {
+	if err := validateTimestamp("end_timestamp", r.EndTimestamp); err != nil {
 		return nil, err
 	}
 	if r.StartTimestamp > 0 && r.EndTimestamp > 0 && r.StartTimestamp > r.EndTimestamp {
@@ -348,11 +348,62 @@ func (r CandlesRequest) query() (url.Values, error) {
 	return q, nil
 }
 
-func validateCandleTimestamp(name string, value int64) error {
-	if value < 0 || value > maxCandleTimestampMs {
-		return invalidf("%s %d is outside 0..%d", name, value, maxCandleTimestampMs)
+func validateTimestamp(name string, value int64) error {
+	if value < 0 || value > maxTimestampMs {
+		return invalidf("%s %d is outside 0..%d", name, value, maxTimestampMs)
 	}
 	return nil
+}
+
+// FundingsRequest selects a market's funding history from GET /api/v1/fundings.
+// MarketID and Resolution (1h or 1d) are required; the timestamps are Unix
+// milliseconds within 0..5000000000000 and CountBack is the backward-window
+// hint when StartTimestamp is 0.
+type FundingsRequest struct {
+	MarketID       int
+	Resolution     string
+	StartTimestamp int64
+	EndTimestamp   int64
+	CountBack      int64
+}
+
+// Fundings reads up to 750 funding entries of a market's history.
+func (c *Client) Fundings(ctx context.Context, req FundingsRequest) (Fundings, error) {
+	query, err := req.query()
+	if err != nil {
+		return Fundings{}, err
+	}
+	return fetch[Fundings](ctx, c, "/fundings", query, nil)
+}
+
+var fundingResolutions = []string{"1h", "1d"}
+
+func (r FundingsRequest) query() (url.Values, error) {
+	if err := validateMarketID(r.MarketID); err != nil {
+		return nil, err
+	}
+	if err := validateOption("resolution", r.Resolution, fundingResolutions); err != nil {
+		return nil, err
+	}
+	if err := validateTimestamp("start_timestamp", r.StartTimestamp); err != nil {
+		return nil, err
+	}
+	if err := validateTimestamp("end_timestamp", r.EndTimestamp); err != nil {
+		return nil, err
+	}
+	if r.StartTimestamp > 0 && r.EndTimestamp > 0 && r.StartTimestamp > r.EndTimestamp {
+		return nil, invalidf("start_timestamp %d is after end_timestamp %d", r.StartTimestamp, r.EndTimestamp)
+	}
+	if r.CountBack < 0 {
+		return nil, invalidf("count_back %d is negative", r.CountBack)
+	}
+	q := url.Values{}
+	q.Set("market_id", strconv.Itoa(r.MarketID))
+	q.Set("resolution", r.Resolution)
+	q.Set("start_timestamp", strconv.FormatInt(r.StartTimestamp, 10))
+	q.Set("end_timestamp", strconv.FormatInt(r.EndTimestamp, 10))
+	q.Set("count_back", strconv.FormatInt(r.CountBack, 10))
+	return q, nil
 }
 
 // FundingRates reads funding rates across venues.
