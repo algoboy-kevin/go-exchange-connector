@@ -46,8 +46,8 @@ const (
 // defaultAccountAsset is the quote asset AccountReader reports.
 const defaultAccountAsset = "USDT"
 
-// Adapter implements contract.Trader, BatchLimiter, CancelAller and
-// AccountReader for Binance spot.
+// Adapter implements contract.Trader, BatchLimiter, CancelAller, AccountReader
+// and AccountTierReader for Binance spot.
 type Adapter struct {
 	c     *spot.Client
 	asset string
@@ -56,10 +56,11 @@ type Adapter struct {
 // Compile-time interface checks come before any mapping code on purpose: a
 // signature drift in the contract fails the build here, not in a caller.
 var (
-	_ contract.Trader        = (*Adapter)(nil)
-	_ contract.BatchLimiter  = (*Adapter)(nil)
-	_ contract.CancelAller   = (*Adapter)(nil)
-	_ contract.AccountReader = (*Adapter)(nil)
+	_ contract.Trader            = (*Adapter)(nil)
+	_ contract.BatchLimiter      = (*Adapter)(nil)
+	_ contract.CancelAller       = (*Adapter)(nil)
+	_ contract.AccountReader     = (*Adapter)(nil)
+	_ contract.AccountTierReader = (*Adapter)(nil)
 )
 
 // Option configures an Adapter.
@@ -434,4 +435,10 @@ func (a *Adapter) Account(ctx context.Context) (contract.Account, error) {
 		at = time.UnixMilli(acc.UpdateTime)
 	}
 	return contract.Account{Currency: a.asset, Equity: eq, Available: b.Free, At: at}, nil
+}
+
+// AccountTier reports the venue account tier. This venue has no tier concept,
+// so it reports the neutral standard tier without a network call.
+func (*Adapter) AccountTier(context.Context) (contract.AccountTier, error) {
+	return contract.AccountTierStandard, nil
 }

@@ -25,7 +25,8 @@ import (
 const maxBatch = 50
 
 // Adapter implements contract.Trader, BatchLimiter, CancelAller, DeadManSwitch,
-// PositionReader, AccountReader and LeverageSetter for Hyperliquid perps.
+// PositionReader, AccountReader, LeverageSetter and AccountTierReader for
+// Hyperliquid perps.
 type Adapter struct {
 	c *hl.Client
 }
@@ -34,12 +35,13 @@ type Adapter struct {
 func New(c *hl.Client) *Adapter { return &Adapter{c: c} }
 
 var (
-	_ contract.Trader         = (*Adapter)(nil)
-	_ contract.BatchLimiter   = (*Adapter)(nil)
-	_ contract.DeadManSwitch  = (*Adapter)(nil)
-	_ contract.PositionReader = (*Adapter)(nil)
-	_ contract.AccountReader  = (*Adapter)(nil)
-	_ contract.LeverageSetter = (*Adapter)(nil)
+	_ contract.Trader            = (*Adapter)(nil)
+	_ contract.BatchLimiter      = (*Adapter)(nil)
+	_ contract.DeadManSwitch     = (*Adapter)(nil)
+	_ contract.PositionReader    = (*Adapter)(nil)
+	_ contract.AccountReader     = (*Adapter)(nil)
+	_ contract.LeverageSetter    = (*Adapter)(nil)
+	_ contract.AccountTierReader = (*Adapter)(nil)
 )
 
 // MaxPlaceBatch is the local cap (see maxBatch).
@@ -315,6 +317,12 @@ func (a *Adapter) Account(ctx context.Context) (contract.Account, error) {
 		at = time.UnixMilli(st.Time)
 	}
 	return contract.Account{Currency: "USDC", Equity: st.AccountValue, Available: st.Withdrawable, At: at}, nil
+}
+
+// AccountTier reports the venue account tier. This venue has no tier concept,
+// so it reports the neutral standard tier without a network call.
+func (*Adapter) AccountTier(context.Context) (contract.AccountTier, error) {
+	return contract.AccountTierStandard, nil
 }
 
 // SetLeverage updates leverage for one coin. The native call takes isCross, so an
