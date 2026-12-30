@@ -12,7 +12,7 @@ rationale: >-
   card E. The account-channel-loss rule is the same one R7 sets for the other venues.
 priority: must
 phase: "0.19.0"
-state: draft
+state: done
 features: ['F12']
 needs: []
 blocked: false
