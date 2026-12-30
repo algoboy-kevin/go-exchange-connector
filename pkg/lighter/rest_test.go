@@ -947,6 +947,8 @@ func TestResponseTypesCarryNoFloatFields(t *testing.T) {
 		reflect.TypeOf(Candle{}),
 		reflect.TypeOf(FundingRates{}),
 		reflect.TypeOf(FundingRate{}),
+		reflect.TypeOf(Fundings{}),
+		reflect.TypeOf(Funding{}),
 	}
 	for _, typ := range types {
 		assertNoFloatFields(t, typ.Name(), typ, map[reflect.Type]bool{})
@@ -975,5 +977,204 @@ func assertNoFloatFields(t *testing.T, path string, typ reflect.Type, seen map[r
 			field := typ.Field(i)
 			assertNoFloatFields(t, path+"."+field.Name, field.Type, seen)
 		}
+	}
+}
+
+const fundingsFixture = `{
+ "code": 200,
+ "message": "",
+ "resolution": "1h",
+ "fundings": [
+  {"timestamp": 1767697200, "value": "12345.678901", "rate": "0.0000125", "direction": "long"},
+  {"timestamp": 1767700800, "value": 12345.678902, "rate": -0.0000031, "direction": "short"},
+  {"timestamp": 1767704400, "value": "12345.678903", "rate": "1e-05", "direction": "long"}
+ ]
+}`
+
+func TestFundingsDecodesHistoryAndSendsTheQuery(t *testing.T) {
+	client, stub := restClient(t, fundingsFixture)
+	req := FundingsRequest{
+		MarketID:       7,
+		Resolution:     "1h",
+		StartTimestamp: 1767693600000,
+		EndTimestamp:   1767704400000,
+		CountBack:      3,
+	}
+	fundings, err := client.Fundings(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Fundings: %v", err)
+	}
+	call := stub.last(t)
+	if call.path != "/api/v1/fundings" {
+		t.Errorf("path = %s", call.path)
+	}
+	wantQuery := map[string]string{
+		"market_id":       "7",
+		"resolution":      "1h",
+		"start_timestamp": "1767693600000",
+		"end_timestamp":   "1767704400000",
+		"count_back":      "3",
+	}
+	for key, value := range wantQuery {
+		if got := call.query.Get(key); got != value {
+			t.Errorf("query %s = %q, want %q", key, got, value)
+		}
+	}
+	if got := call.header.Get("Authorization"); got != "" {
+		t.Errorf("Authorization header sent on a public read: %q", got)
+	}
+	if fundings.Code != 200 || fundings.Message != "" || fundings.Resolution != "1h" {
+		t.Fatalf("envelope = %+v", fundings)
+	}
+	want := []Funding{
+		{Timestamp: 1767697200, Value: "12345.678901", Rate: "0.0000125", Direction: "long"},
+		{Timestamp: 1767700800, Value: "12345.678902", Rate: "-0.0000031", Direction: "short"},
+		{Timestamp: 1767704400, Value: "12345.678903", Rate: "1e-05", Direction: "long"},
+	}
+	if len(fundings.Fundings) != len(want) {
+		t.Fatalf("fundings = %d, want %d", len(fundings.Fundings), len(want))
+	}
+	for i := range want {
+		if fundings.Fundings[i] != want[i] {
+			t.Errorf("fundings[%d] = %+v, want %+v", i, fundings.Fundings[i], want[i])
+		}
+	}
+}
+
+func TestFundingsEmptyListDecodes(t *testing.T) {
+	client, _ := restClient(t, `{"code":200,"message":"","resolution":"1d","fundings":[]}`)
+	fundings, err := client.Fundings(context.Background(), FundingsRequest{MarketID: 0, Resolution: "1d", CountBack: 0})
+	if err != nil {
+		t.Fatalf("Fundings: %v", err)
+	}
+	if fundings.Resolution != "1d" || len(fundings.Fundings) != 0 {
+		t.Fatalf("envelope = %+v", fundings)
+	}
+}
+
+func TestFundingsRejectsInvalidArgumentsBeforeRequest(t *testing.T) {
+	valid := FundingsRequest{
+		MarketID:       0,
+		Resolution:     "1h",
+		StartTimestamp: 1767693600000,
+		EndTimestamp:   1767704400000,
+		CountBack:      3,
+	}
+	cases := map[string]func(*FundingsRequest){
+		"negative market":     func(r *FundingsRequest) { r.MarketID = -1 },
+		"market too large":    func(r *FundingsRequest) { r.MarketID = 32768 },
+		"empty resolution":    func(r *FundingsRequest) { r.Resolution = "" },
+		"unknown resolution":  func(r *FundingsRequest) { r.Resolution = "2h" },
+		"candle resolution":   func(r *FundingsRequest) { r.Resolution = "1m" },
+		"negative start":      func(r *FundingsRequest) { r.StartTimestamp = -1 },
+		"start above max":     func(r *FundingsRequest) { r.StartTimestamp = 5000000000001 },
+		"negative end":        func(r *FundingsRequest) { r.EndTimestamp = -1 },
+		"end above max":       func(r *FundingsRequest) { r.EndTimestamp = 5000000000001 },
+		"start after end":     func(r *FundingsRequest) { r.StartTimestamp = 1767704400001 },
+		"negative count_back": func(r *FundingsRequest) { r.CountBack = -1 },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, stub := restClient(t, fundingsFixture)
+			req := valid
+			mutate(&req)
+			_, err := client.Fundings(context.Background(), req)
+			checkValidation(t, err)
+			if stub.count() != 0 {
+				t.Fatalf("server received %d requests, want 0", stub.count())
+			}
+		})
+	}
+}
+
+func TestFundingsRefusesUnknownKeysAndMalformedEntries(t *testing.T) {
+	cases := map[string]string{
+		"unknown entry key":       `{"code":200,"resolution":"1h","fundings":[{"timestamp":1767697200,"value":"1","rate":"0.0001","direction":"long","extra":1}]}`,
+		"wrong-case entry key":    `{"code":200,"resolution":"1h","fundings":[{"Timestamp":1767697200,"Value":"1","Rate":"0.0001","Direction":"long"}]}`,
+		"timestamp as string":     `{"code":200,"resolution":"1h","fundings":[{"timestamp":"1767697200","value":"1","rate":"0.0001","direction":"long"}]}`,
+		"rate not a decimal":      `{"code":200,"resolution":"1h","fundings":[{"timestamp":1767697200,"value":"1","rate":"abc","direction":"long"}]}`,
+		"null entry":              `{"code":200,"resolution":"1h","fundings":[null]}`,
+		"unknown response key":    `{"code":200,"resolution":"1h","fundings":[],"extra":1}`,
+		"wrong-case response key": `{"Code":200,"Resolution":"1h","Fundings":[]}`,
+		"code as string":          `{"code":"200","resolution":"1h","fundings":[]}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, _ := restClient(t, body)
+			_, err := client.Fundings(context.Background(), FundingsRequest{MarketID: 0, Resolution: "1h", CountBack: 1})
+			if err == nil {
+				t.Fatal("malformed fundings payload decoded without error")
+			}
+			var unreadable *unreadableResponseError
+			if !errors.As(err, &unreadable) {
+				t.Fatalf("error = %v (%T), want *unreadableResponseError", err, err)
+			}
+		})
+	}
+}
+
+func TestFundingsChargesTheActionQuota(t *testing.T) {
+	stub := &restStub{respond: func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(fundingsFixture))
+	}}
+	srv := httptest.NewServer(stub)
+	t.Cleanup(srv.Close)
+	quota := mustQuota(t, QuotaConfig{Tier: TierAdvanced})
+	installQuotaClock(quota)
+	client, err := New(Config{BaseURL: srv.URL, Quota: quota})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	action := Action{Endpoint: "fundings"}
+	if err := quota.Do(context.Background(), action, func(ctx context.Context) error {
+		_, err := client.Fundings(ctx, FundingsRequest{MarketID: 7, Resolution: "1h", CountBack: 3})
+		return err
+	}); err != nil {
+		t.Fatalf("quota.Do(Fundings): %v", err)
+	}
+	if got := stub.count(); got != 1 {
+		t.Fatalf("server received %d requests, want 1", got)
+	}
+	wantWeight := EndpointWeight(action.Endpoint)
+	if wantWeight != DefaultEndpointWeight {
+		t.Fatalf("EndpointWeight(%q) = %d, want %d (other endpoints)", action.Endpoint, wantWeight, DefaultEndpointWeight)
+	}
+	snap := snapshotOf(t, quota, BucketGeneral)
+	if snap.Used != wantWeight {
+		t.Errorf("general bucket used = %d, want %d", snap.Used, wantWeight)
+	}
+	if got := client.Quota(); len(got) == 0 || got[0].Used != wantWeight {
+		t.Errorf("client.Quota() = %+v, want the general bucket used = %d", got, wantWeight)
+	}
+}
+
+func TestFundingsClassifies429AsRateLimitedWithoutRetry(t *testing.T) {
+	stub := &restStub{respond: func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"code":23000,"message":"rate limit"}`))
+	}}
+	srv := httptest.NewServer(stub)
+	t.Cleanup(srv.Close)
+	client, err := New(Config{BaseURL: srv.URL})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	_, err = client.Fundings(context.Background(), FundingsRequest{MarketID: 7, Resolution: "1h", CountBack: 3})
+	if err == nil {
+		t.Fatal("Fundings on 429 succeeded")
+	}
+	if !IsRateLimited(err) {
+		t.Fatalf("IsRateLimited(%v) = false, want true", err)
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error = %v (%T), want *APIError", err, err)
+	}
+	if apiErr.HTTPStatus != http.StatusTooManyRequests || apiErr.Code != 23000 || apiErr.Msg != "rate limit" {
+		t.Errorf("APIError = %+v", apiErr)
+	}
+	if got := stub.count(); got != 1 {
+		t.Errorf("server received %d requests, want 1 (no retry)", got)
 	}
 }
