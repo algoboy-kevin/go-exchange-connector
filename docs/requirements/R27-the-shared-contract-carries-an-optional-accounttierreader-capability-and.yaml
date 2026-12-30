@@ -36,9 +36,10 @@ criteria:
     evidence_level: unit
   - id: R27.3
     text: >-
-      Given a shared contract conformance test, then every adapter that implements
-      contract.AccountTierReader returns a non-empty valid AccountTier value, and the four neutral
-      adapters report standard.
+      Given pkg/contract, then the shared conformance check CheckAccountTier(ctx, reader) accepts
+      every valid AccountTier (standard, plus, advanced, builder), rejects an empty or unknown
+      value, and propagates the reader error; every adapter test calls it (the four neutral
+      adapters' standard result is R27.2).
     state: passed
     evidence: '"t.Errorf("CheckAccountTier(%q) = nil error, want an error", bad)" -- pkg/contract/accounttier_test.go:64'
     evidence_level: unit
