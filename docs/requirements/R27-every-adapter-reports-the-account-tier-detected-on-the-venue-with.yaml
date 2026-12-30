@@ -1,0 +1,83 @@
+id: R27
+title: "Every adapter reports the account's tier, detected on the venue, with a neutral standard for venues that have none"
+statement: >-
+  Given any contract adapter in pkg/contract/*, when a caller asks for the account tier, then the
+  adapter answers with a typed venue-neutral AccountTierInfo (standard, plus, advanced, builder)
+  plus the venue's own name for it; a venue with no tier concept answers standard without a
+  network call; the Lighter adapter detects the tier from the venue's authenticated account read
+  and the Lighter client builds its action-quota budget from the detected tier.
+rationale: >-
+  Owner request 2026-12-30 (algoboy-kevin/go-exchange-connector issue #46): the connector needs an
+  account type / level dimension because venues treat accounts differently by tier (Lighter Standard
+  has zero fees but 300 ms taker latency and 60 weighted requests/min, Advanced is the lowest latency
+  with a 4,000-72,000/min sendTx budget). Owner ruling on issue #46: a broker with no account-type
+  concept must still expose a neutral standard type so the surface is monotone, and the feature must
+  share one interface and one code pattern across venues so the next developer can integrate
+  another broker.
+priority: must
+phase: "0.20.0"
+state: draft
+features: ['F15']
+needs: []
+blocked: false
+criteria:
+  - id: R27.1
+    text: >-
+      Given pkg/contract, then AccountTier, AccountTierInfo and the AccountTierReader interface
+      exist with the shape S6 specifies (AccountTier(ctx) (AccountTierInfo, error) and
+      RefreshAccountTier(ctx) (AccountTierInfo, error)), and the neutral values are standard, plus,
+      advanced and builder.
+    state: not_run
+    evidence: ''
+    evidence_level: unit
+  - id: R27.2
+    text: >-
+      Given the Hyperliquid, Binance USD-M futures, Binance spot and Aster adapters, then each
+      implements AccountTierReader and reports standard for a venue with no tier concept without
+      issuing a network request.
+    state: not_run
+    evidence: ''
+    evidence_level: unit
+  - id: R27.3
+    text: >-
+      Given a Lighter adapter authenticated against a venue whose accountLimits.user_tier is
+      standard, plus or advanced, then AccountTier reports the mapped neutral tier and the venue's
+      own user_tier_name, caches it across calls, RefreshAccountTier re-reads it, and an unknown
+      tier value is a typed error rather than a silent standard.
+    state: not_run
+    evidence: ''
+    evidence_level: unit
+  - id: R27.4
+    text: >-
+      Given a Lighter client configured from the detected tier, then the action-quota budget uses
+      that tier: standard is the 60/min general bucket only (weight 1 per action), while plus,
+      advanced and builder get the weighted sendTx and cancel buckets with the tier's sendTx
+      budget, without the caller hand-setting QuotaConfig.Tier.
+    state: not_run
+    evidence: ''
+    evidence_level: unit
+  - id: R27.5
+    text: >-
+      Given the README Integrated table, then each venue row states its account tier support
+      (Lighter: standard/plus/advanced/builder detected from accountLimits; the other venues:
+      standard).
+    state: not_run
+    evidence: ''
+    evidence_level: unit
+body: |
+  ## Statement
+
+  Every contract adapter reports the account tier as a typed venue-neutral value; venues with no
+  tier concept report the neutral standard; the Lighter adapter detects its tier on the venue and
+  the Lighter quota budget is built from it.
+
+  ## Rationale
+
+  Owner request 2026-12-30, gec issue #46: the connector needs an account type / level dimension;
+  a broker with no account-type concept must still expose standard so the surface is monotone;
+  one shared interface and code pattern across venues.
+
+  ## Acceptance
+
+  Unit tests per adapter; the neutral standard path makes no network call; the Lighter detection
+  is fixture-backed; the Lighter quota is built from the detected tier.
