@@ -6,7 +6,7 @@ state: planned
 needs: ['F3']
 optional_needs: []
 specs: ['S6']
-requirements: ['R27']
+requirements: ['R27', 'R28']
 paths: ['pkg/contract', 'pkg/contract/hladapter', 'pkg/contract/bnfutures', 'pkg/contract/bnspot', 'pkg/contract/asfutures', 'pkg/contract/lighteradapter', 'pkg/lighter/exchange']
 blocked: false
 body: ""
@@ -14,11 +14,11 @@ body: ""
 
 ## Outcome
 
-The account tier dimension: one venue-neutral `AccountTierReader` surface on every contract adapter,
-detected on the venue where the venue has tiers (Lighter), the neutral `standard` type everywhere
-else, and the Lighter action-quota budget built from the detected tier. Issue #46.
+One venue-neutral `AccountTierReader` capability on every contract adapter: Lighter detects its
+tier from `accountLimits.user_tier` and feeds the R25 quota budget from it; Hyperliquid, Binance
+USD-M futures, Binance spot and Aster report the neutral `standard` with no network call. Issue #46.
 
 ## Boundary
 
-The shared contract gains the tier surface; venue-specific fee/latency tables and the volume-quota
-balance are out of scope.
+No fee or latency tables, no `changeAccountTier` switching, no volume-quota balance; no Polymarket
+contract adapter.
