@@ -21,7 +21,7 @@ the venue's `predicted_execution_time_ms` (R23.5) and the reconnect test flake (
   (R23.5). Commit: pending.
 - **GEC-R22 reconnect flake** — `TestStreamReconnectReplaysSubscriptionsAndStampsConnID`
   (`pkg/lighter/ws_test.go:558`, `ConnID after reconnect = 1, want 2`) flakes under `-race`. Card:
-  `t_9df313c7` (R22.6). Commit: pending.
+  `t_9df313c7` (R22.6). Commit: `bed0d08`.
 
 ## [0.20.0] — 2026-12-30
 
