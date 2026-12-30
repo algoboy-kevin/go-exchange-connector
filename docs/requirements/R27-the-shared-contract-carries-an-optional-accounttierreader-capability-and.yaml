@@ -23,8 +23,8 @@ criteria:
       and the optional AccountTierReader interface with AccountTier(ctx context.Context)
       (AccountTier, error) exist, and contract.Account, AccountReader and the existing interfaces
       are unchanged.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"t.Errorf("AccountTier %q = %q, want %q", c.tier, string(c.tier), c.want)" -- pkg/contract/accounttier_test.go:30'
     evidence_level: unit
   - id: R27.2
     text: >-
@@ -39,8 +39,8 @@ criteria:
       Given a shared contract conformance test, then every adapter that implements
       contract.AccountTierReader returns a non-empty valid AccountTier value, and the four neutral
       adapters report standard.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"t.Errorf("CheckAccountTier(%q) = nil error, want an error", bad)" -- pkg/contract/accounttier_test.go:64'
     evidence_level: unit
 body: |
   ## Statement
