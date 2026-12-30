@@ -17,7 +17,7 @@ rationale: >-
   (466324) is out of scope.
 priority: must
 phase: "0.19.0"
-state: done
+state: approved
 features: ['F10']
 needs: []
 blocked: false
@@ -62,6 +62,16 @@ criteria:
     state: passed
     evidence: '"nonce=10196651 offset=3426137 bids=2 asks=2` — the update''s `begin_nonce` equals the snapshot''s" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:112'
     evidence_level: integration
+  - id: R22.6
+    text: >-
+      Given a dropped connection redialled by the Lighter stream, then every frame delivered on the
+      new connection carries the new ConnID (no frame from the previous connection is delivered
+      under the new ConnID) and the reconnect tests repeat deterministically under -race
+      (go test -race -run TestStreamReconnect -count=20 ./pkg/lighter) with no flake; the fix is in
+      the stream or the test synchronisation, never by loosening the assertion.
+    state: not_run
+    evidence: ''
+    evidence_level: unit
 body: |
   ## Statement
 

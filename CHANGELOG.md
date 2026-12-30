@@ -6,6 +6,23 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.20.1] — UNRELEASED
+
+Patch release: two fixes in the Lighter pieces released in 0.19.0/0.20.0 — the confirmation budget vs
+the venue's `predicted_execution_time_ms` (R23.5) and the reconnect test flake (R22.6). Baseline
+`david validate` 57 files / 0 problems, `david check` 0 errors / 0 warnings at `development`
+`f7ca141`.
+
+### Fixes (planned, not landed)
+- **GEC-R23 `ConfirmTimeout`** — `pkg/lighter/exchange` cuts the confirmation budget at
+  `ConfirmTimeout` (5 s default) even when the venue predicted a longer execution
+  (`predicted_execution_time_ms` ~20 s under testnet load), so an accepted transaction could read
+  `StatusUnknown` + `IsUncertain` while the venue still reported pending. Card: pending. Commit:
+  pending.
+- **GEC-R22 reconnect flake** — `TestStreamReconnectReplaysSubscriptionsAndStampsConnID`
+  (`pkg/lighter/ws_test.go:558`, `ConnID after reconnect = 1, want 2`) flakes under `-race`. Card:
+  pending. Commit: pending.
+
 ## [0.20.0] — 2026-12-30
 
 The account type / tier dimension across the venue-neutral contract (gec #46, S6, R27, R28, F15):
