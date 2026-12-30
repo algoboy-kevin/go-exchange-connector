@@ -13,6 +13,11 @@
 //     A Go error means the whole call failed.
 //   - When the outcome of a mutation is unknown, the result has Status Unknown and
 //     the error wraps ErrUncertain. Reconcile by ClientID or OrderID before resending.
+//   - Optional capabilities (BatchLimiter, CancelAller, LeverageSetter,
+//     AccountTierReader) are discovered by type assertion. Every AccountTierReader
+//     adapter's test calls CheckAccountTier, the shared conformance check that the
+//     reported tier is a valid AccountTier; a venue with no tier concept implements
+//     AccountTierReader and reports AccountTierStandard.
 package contract
 
 import "time"
