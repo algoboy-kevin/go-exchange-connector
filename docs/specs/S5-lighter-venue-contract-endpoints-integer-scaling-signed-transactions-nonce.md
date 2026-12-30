@@ -252,3 +252,65 @@ Note on R23.1's "offset": the Lighter `L2CreateOrder` payload has no offset fiel
 `OrderRequest` covers every venue order type (limit, market, stop-loss, take-profit, their limit
 variants, TWAP), the trigger price, `OrderExpiry` and the time-in-force; `offset` belongs to the
 WebSocket order-book continuity fields (R22/R24).
+
+## Verification (R26)
+
+`pkg/contract/lighteradapter` wraps `pkg/lighter/exchange.Client` behind `contract.Trader`,
+`BatchLimiter`, `CancelAller`, `PositionReader`, `AccountReader` and `LeverageSetter` (`Adapter`,
+`New(c *exchange.Client) *Adapter`). Mapping recorded here from the adapter's unit tests:
+
+- **Symbol** — the venue's perp symbol (`ETH`) resolves to its `orderBookDetails` market id; a spot
+  pair (`ETH/USDC`) or an unknown symbol is `contract.ErrInvalid` and sends nothing.
+- **Side** — `BUY`/`SELL` → `IsAsk` 0/1; `Type` is always `LimitOrder`.
+- **TIF** — `GTC` → `GoodTillTime` (1), `IOC` → `ImmediateOrCancel` (0), `POST_ONLY` → `PostOnly`
+  (2). Lighter requires an `OrderExpiry` on every non-IOC limit order and the contract request has
+  no expiry field, so the adapter sets 28 days ahead (docs: 5 minutes to 30 days; the venue SDK's
+  default for a resting order). `IOC` carries `OrderExpiry` 0.
+- **ClientID** — Lighter's client order index as a decimal string in `[1, 2^48-1]`; empty leaves it
+  0. `OpenOrders` echoes the venue order index as `OrderID` and the client order index as
+  `ClientID`.
+- **Decimals** — `Price`/`Qty` stay exact decimal strings into `exchange.OrderRequest`; the native
+  client scales them to integer price/size at the market's `price_decimals`/`size_decimals` and
+  returns `FilledSize`/`AvgPrice` as exact decimal strings.
+- **Batch limits** — `MaxPlaceBatch`/`MaxCancelBatch` are 50 (`lighter.MaxBatchSize`); an empty or
+  larger batch is `contract.ErrInvalid` and sends nothing.
+- **Cancel** — `OrderID` (venue order index, `[2^48+1, 2^60-1]`) wins over `ClientID` (client
+  order index); both are Lighter's single `Index` field, so a batch may mix them.
+- **CancelAll** — immediate cancel-all scoped to the symbol's market via the
+  `CancelAllMarketIndex` attribute.
+- **Leverage** — `InitialMarginFraction = round(10,000 / leverage)` (`MarginFractionTick`; leverage
+  1..10,000); an empty mode keeps the account position's margin mode for that market and is cross
+  when there is no position.
+- **Results** — native `resting`/`filled` → `Resting`/`Filled`; a venue refusal is a `Rejected`
+  result with no Go error; an unconfirmed outcome is `Unknown` and wraps `contract.ErrUncertain`.
+
+Unit evidence, `pkg/contract/lighteradapter` (`go test -count=1 ./pkg/contract/lighteradapter/`
+green; 35 top-level tests):
+
+- R26.1 (`unit`) —
+  `'"t.Error("Adapter does not implement contract.Trader")" -- pkg/contract/lighteradapter/adapter_test.go:46'`
+  — `TestAdapterImplementsTheContract` asserts all six interfaces; the
+  `var _ contract.Trader = (*Adapter)(nil)` block in `pkg/contract/lighteradapter/adapter.go`
+  proves the same at compile time.
+- R26.2 (`unit`) —
+  `'"t.Errorf("tx_info %s = %d, want %d", name, got, value)" -- pkg/contract/lighteradapter/adapter_test.go:159'`
+  — `TestPlaceOrderMapsContractRequestToLighterCreateOrder` decodes the signed `L2CreateOrder`
+  payload: `MarketIndex 4095`, `ClientOrderIndex 1234`, `Price 153155` (1531.55 @2), `BaseAmount
+  200` (0.0200 @4), `IsAsk 1`, `TimeInForce 2`, `ReduceOnly 1`, `OrderExpiry` inside the
+  5-minute..30-day window. Also `TestTifMapping`, `TestToOrderMapsEveryTifAndSide`,
+  `TestPlaceOrderIocCarriesNoExpiry`, `TestToOrderRejectsBadClientID`,
+  `TestUnknownSymbolAndSpotPairSendNothing`, `TestPlaceOrderVenueRejectionIsARejectedResult`,
+  `TestPlaceOrderFilledMapsDecimalFill`, `TestPlaceOrdersSendOneBatchInRequestOrder`,
+  `TestPlaceOrdersVenueBatchRefusalIsAllRejected`, `TestPlaceOrdersOverBatchLimitSendsNothing`,
+  `TestPlaceOrderUncertainIsUnknownAndWrapsErrUncertain`,
+  `TestPlaceOrdersUncertainIsUnknownAndWrapsErrUncertain`,
+  `TestCancelOrderMapsOrderIndexAndClientIndex`, `TestCancelOrdersBatchMapsOrderAndClientIndices`,
+  `TestCancelOrderVenueRefusalIsNotCanceled`, `TestCancelOrderUncertainWrapsErrUncertain`,
+  `TestCancelAllScopesTheMarketAttribute`, `TestOpenOrdersMapsTheActiveOrdersOfOneSymbol`,
+  `TestPositionsMapSignedSizeAndEntryPrice`, `TestAccountReadsTheVenueSnapshot`,
+  `TestSetLeverageMapsLeverageToMarginFraction`, `TestSetLeverageEmptyModeKeepsThePositionsMarginMode`.
+- R26.3 (`unit`) —
+  `'"t.Fatal("README Integrated table has no Lighter row")" -- pkg/contract/lighteradapter/readme_test.go:39'`
+  — the row names `pkg/lighter`, `pkg/lighter/exchange`, `pkg/contract/lighteradapter`. Repo
+  gates: `go test -count=1 ./pkg/contract/... ./pkg/lighter/...` all ok; `go vet ./...` and
+  `gofmt -l .` empty; `david validate` 53 files 0 problems; `david check` 0 errors, 0 warnings.
