@@ -6,6 +6,77 @@ All notable changes to this module. Format follows Keep a Changelog.
 
 Nothing yet.
 
+## [0.19.0] — 2026-12-30
+
+Lighter (`zkLighter`) becomes the third integrated venue: perp market data (REST + WebSocket), signed
+order entry over `sendTx`/`sendTxBatch` on a per-API-key nonce lane, account reads and the
+authenticated user stream, the Hyperliquid-shaped action-quota budget, and a `contract` adapter
+(gec #40, GEC-R22…R26, features F10–F14, spec S5). **Additive**: new `pkg/lighter`,
+`pkg/lighter/exchange`, `pkg/contract/lighteradapter`; `go.mod` moves `go 1.25.3 → 1.26.0` for
+`github.com/elliottech/lighter-go v1.0.17` (MVS also raises `golang.org/x/crypto`, `x/sys`, `x/net`,
+`x/text`); no existing exported symbol is removed or changed.
+
+### Added
+- `pkg/lighter` (R23.1–R23.2, R22, R25): `Client` over the REST reads (`orderBookDetails`,
+  `orderBooks`, `orderBookOrders`, `recentTrades`, `trades`, `candles`, `fundingRates`) with
+  string-backed `Decimal` (never float64); `Stream`/`NewStream` for `order_book/{id}`, `ticker`,
+  `trade`, `market_stats` and the locally maintained book with `begin_nonce` continuity and
+  single-flight gap re-seed; `Signer` (ECDSA `key_type 1`, legacy Schnorr accepted); `NonceLane`
+  per `(account_index, api_key_index)` seeded from `nextNonce`; `Quota` — weighted rolling-minute
+  buckets per tier (Standard 60/min general bucket; Plus/Advanced/Builder 24,000/240,000 weighted +
+  sendTx/cancel bucket 6 per tx, 4,000→72,000 by staked LIT), 429/405 and venue codes
+  23000/30009/30010 classification, opt-in retry with cooldown and Retry-After cap, per-tx-type
+  limits, separate stream quotas.
+- `pkg/lighter/exchange` (R23.3–R23.4, R24): `Client`/`Config`/`New` — `Place`, `PlaceOrders`,
+  `PlaceGrouped`, `Cancel`, `CancelOrders`, `CancelAll`, `Modify`, `SetLeverage`, `UpdateMargin`,
+  `Tx`; authenticated reads `Account`, `AccountActiveOrders`, `AccountOrderFills`, `Pnl`,
+  `PositionFunding`, `Positions(ctx, symbol)`; `UserStream` over `account_all/{id}`,
+  `account_all_orders/{id}`, `account_all_trades/{id}` with typed account/order/fill events and
+  fail-on-overflow gap semantics.
+- `pkg/contract/lighteradapter` (R26): `Adapter` + `New(*exchange.Client)` implementing
+  `contract.Trader`, `BatchLimiter` (50 per batch), `CancelAller`, `PositionReader`,
+  `AccountReader`, `LeverageSetter`; README Integrated row.
+- `docs/specs/S5-lighter-venue-contract-…md` (implemented) — the full contract, quota tables and the
+  live testnet observations; requirements R22–R26, features F10–F14; `david gate --phase 0.19.0`
+  accepted.
+
+### Measured (Lighter testnet, chain 300, account 674 api_key_index 5, ECDSA key_type 1, 2026-12-30)
+- Market data: `orderBookDetails` 4095 ETH `price_decimals=2 size_decimals=4`, 4096 BTC `1/5`,
+  4097 SOL `3/3`; WS `subscribed/order_book` snapshot `nonce=10196648 begin_nonce=0 offset=3426136`,
+  next update `begin_nonce=10196648 nonce=10196651 offset=3426137`; a 51,654-byte `trade` snapshot
+  (4 MiB read limit).
+- Signed execution accepted: `sendTx tx_type=14` (`Price 77326 / BaseAmount 200 / Nonce 8`) →
+  `Result{TxType:14 Nonce:8 Status:resting OrderIndex:562949951104232}`; `tx_type=15` `Nonce 10` →
+  `canceled`; `L2ModifyOrder` (17), `L2CancelAllOrders` (16), `sendTxBatch [14,14]` → both
+  `resting`, `[15,15]` → both `canceled`; every hash `status 2` (executed), `apikeys nonce 17`,
+  account unchanged (`collateral 10000.000000`, `pending_order_count 0`, ETH 0.0000).
+- Account reads/stream: `account` snapshot (`currency USDC`, `equity 10000`, `collateral 10000`),
+  `accountActiveOrders` with a signed token (0 rows), `AccountEvent{IsSnapshot:true, FrameID:2,
+  ConnID:1, Account:674, Assets:2, Positions:1, TransactionTime:1798600516741 ms}`; unauthenticated
+  account subscribe refused `20001`.
+- A Standard-tier `sendTx` answered `{"ratelimit": "didn't use volume quota"}` — Standard accounts
+  are not on the volume-quota program and the budget charges them weight 1 against 60/min.
+
+### In scope not yet landed
+- Account-type / tier dimension (gec #46): tier is hand-set today (`QuotaConfig.Tier`,
+  `exchange.New` defaults to Standard) — no auto-detection of `accountLimits.user_tier` yet.
+- Volume-quota balance (earned units, 15 s free allowance, `volume_quota_remaining`) is not modelled.
+- Consumer pin bumps to `v0.19.0` in the downstream repos.
+- `pkg/contract/lighteradapter` is unit-tested only (no live venue call; the native paths it maps
+  were proven live under R23.4/R24.4).
+
+### Known limits at cut
+- `pkg/lighter/ws_test.go:558` `TestStreamReconnectReplaysSubscriptionsAndStampsConnID` flaked once on
+  PR #48's race suite (`ConnID after reconnect = 1, want 2`) and passed on rerun; carded in triage
+  (`t_786a3c40`).
+- `ConfirmTimeout` default 5 s vs `predicted_execution_time_ms` ~20 s on a loaded testnet — an
+  accepted tx could read `StatusUnknown` at the default (inferred, carded `t_f9c11e84`).
+- The `account_all_orders` / `account_all_trades` live payload shape was covered by unit fixtures
+  only (testnet account 674 had no orders/fills to observe).
+- Sub-account keys not exercised; `L2Withdraw`/`L2Transfer` signed forms not in scope.
+- The `david acceptance gate` job is skipped on a `release/**` PR by design; `david validate`
+  (53 files, 0 problems) and `david check` (0 errors, 0 warnings) are clean on `release/v0.19.0`.
+
 ## [0.18.1] — 2026-12-28
 
 Fix: the funding-rate history decode accepts Binance's live payload (GEC-R21, F9, S4). Binance's
