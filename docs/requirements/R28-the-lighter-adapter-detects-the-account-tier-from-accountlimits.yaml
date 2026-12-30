@@ -15,7 +15,7 @@ rationale: >-
   no fee/latency/changeAccountTier work in v0.20.0.
 priority: must
 phase: "0.20.0"
-state: draft
+state: done
 features: ['F15']
 needs: ['R27']
 blocked: false
