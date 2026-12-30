@@ -139,7 +139,29 @@ with the same limit.
   nonces 0,1,2,3 from the lane. **The accepted create + cancel (R23.4 acceptance) is not yet observed:
   no registered Lighter testnet API key exists in the environment.**
 
-**R24.4 — account probe**: not yet recorded (card E).
+**R24.4 — account probe, 2026-12-30 (WIB), `https://api.testnet.lighter.xyz` /
+`wss://api.testnet.lighter.xyz/stream`, chain 300, account 674 / api_key_index 5**
+
+- `Account`: `code=200`, index 674, L1 `0xD8F7…C7b1`, `collateral 10000.000000`,
+  `available_balance 10000.000000`, `total_asset_value 10000` (equity `10000`, currency `USDC`),
+  `transaction_time 1798600516741670` (µs → 1798600516741 ms), 1 position (ETH 4095 `sign 1`,
+  `position 0.0000`), 2 assets (LIT `1000000.00000000`, USDC `margin_balance 10000.000000`);
+  `Positions("")` and `Positions("ETH")` returned 0 open positions (zero size filtered).
+- `AccountActiveOrders` (auth token signed into the `Authorization` header:
+  `<deadline>:674:5:<signature>`) returned `code=200` with 0 orders; with no auth the venue
+  answered HTTP 400 `code 20001` `"invalid param : auth query param and Authorization header are
+  empty"`. `AccountOrderFills` on market 4095 over 24 h returned `code=200`, `market_id 4095`,
+  0 fills; `PositionFunding` (limit 5) returned 0 rows; `pnl resolution=15m` is refused with
+  `code 22402 invalid resolution`.
+- `Pnl` `resolution=1h` over 6 h returned `code=200` with 2 entries; the entry `timestamp` is Unix
+  seconds (1798599600 → 1798599600000 ms), literals `trade_spot_pnl -28878`, `inflow 10000`,
+  `spot_inflow 2213482`.
+- `UserStream` (`account_all/674`, `account_all_orders/674`, `account_all_trades/674`, each
+  subscribe message carrying `auth`): one account-channel message arrived as
+  `AccountEvent{IsSnapshot:true, FrameID:2, ConnID:1, Account:674, Assets:2, Positions:1, Trades:0, FundingHistories:0, TransactionTime:1798600516741 ms}`
+  (ETH 4095 `qty 0.0000`, LIT/USDC balances); the `account_all` frame carries `transaction_time`
+  (µs) and no envelope `timestamp`. An unauthenticated `account_all_orders/674` subscribe returns
+  `{"error":{"code":20001,"message":"invalid param : auth field is required: account_all_orders:674"}}`.
 
 ## Signing package / Go toolchain decision (R23.1)
 

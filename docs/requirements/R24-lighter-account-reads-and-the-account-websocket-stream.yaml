@@ -22,26 +22,30 @@ criteria:
       Given a signed Lighter client, then Account, AccountActiveOrders, AccountOrderFills, Pnl and
       PositionFunding return typed structs carrying the venue's exact decimal strings and
       millisecond timestamps.
-    state: not_run
+    state: passed
+    evidence: '"if account.Collateral != "1000.500000" || account.TransactionTime.UnixMilli() != 1798600516741 ||" -- pkg/lighter/exchange/account_test.go:659'
     evidence_level: unit
   - id: R24.2
     text: >-
       Given the account_all/{id}, account_all_orders and account_all_trades channels, then the user
       stream delivers typed order and fill events, and a lost account channel fails the connection
       (R7).
-    state: not_run
+    state: passed
+    evidence: '"if len(orderEvents) == 0 || len(fillEvents) == 0 || gap.Cause != connector.HyperliquidGapQueueOverflow {" -- pkg/lighter/exchange/userstream_test.go:580'
     evidence_level: unit
   - id: R24.3
     text: >-
       Given Positions(ctx, symbol) and Account(ctx), then the native client returns positions with
       signed qty decimal strings and an account snapshot carrying currency, equity and available.
-    state: not_run
+    state: passed
+    evidence: '"if account.Currency != "USDC" || account.Equity != "1017.521309" || account.Available != "980.125000" ||" -- pkg/lighter/exchange/account_test.go:684'
     evidence_level: unit
   - id: R24.4
     text: >-
       Given a live Lighter testnet account, then the account read and one account-channel message
       are observed and recorded in S5.
-    state: not_run
+    state: passed
+    evidence: '"`AccountEvent{IsSnapshot:true, FrameID:2, ConnID:1, Account:674, Assets:2, Positions:1, Trades:0, FundingHistories:0, TransactionTime:1798600516741 ms}`" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:161'
     evidence_level: integration
 body: |
   ## Statement
