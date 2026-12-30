@@ -288,9 +288,9 @@ func (c *Candle) UnmarshalJSON(body []byte) error {
 		var intErr error
 		switch key {
 		case "t":
-			next.Time, intErr = candleInteger(key, raw)
+			next.Time, intErr = jsonInteger("candle", key, raw)
 		case "i":
-			next.LastTradeID, intErr = candleInteger(key, raw)
+			next.LastTradeID, intErr = jsonInteger("candle", key, raw)
 		}
 		if intErr != nil {
 			return intErr
@@ -326,10 +326,10 @@ func candleDecimalField(c *Candle, key string) (*Decimal, bool) {
 	return nil, false
 }
 
-func candleInteger(key string, raw json.RawMessage) (int64, error) {
+func jsonInteger(kind, key string, raw json.RawMessage) (int64, error) {
 	value, err := strconv.ParseInt(string(raw), 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("candle %s = %s is not a JSON integer", key, raw)
+		return 0, fmt.Errorf("%s %s = %s is not a JSON integer", kind, key, raw)
 	}
 	return value, nil
 }
@@ -345,6 +345,95 @@ type FundingRate struct {
 	Exchange string  `json:"exchange"`
 	Symbol   string  `json:"symbol"`
 	Rate     Decimal `json:"rate"`
+}
+
+// Fundings is the response of GET /api/v1/fundings.
+type Fundings struct {
+	Code       int       `json:"code"`
+	Message    string    `json:"message"`
+	Resolution string    `json:"resolution"`
+	Fundings   []Funding `json:"fundings"`
+}
+
+// UnmarshalJSON decodes by exact key and refuses an unknown key: encoding/json
+// folds keys case-insensitively and ignores the ones it does not know, so a
+// renamed or new field would decode as zero.
+func (f *Fundings) UnmarshalJSON(body []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return fmt.Errorf("fundings: null response")
+	}
+	var next Fundings
+	for key, raw := range fields {
+		var err error
+		switch key {
+		case "code":
+			next.Code, err = intFromJSON("fundings", key, raw)
+		case "message":
+			err = json.Unmarshal(raw, &next.Message)
+		case "resolution":
+			err = json.Unmarshal(raw, &next.Resolution)
+		case "fundings":
+			err = json.Unmarshal(raw, &next.Fundings)
+		default:
+			return fmt.Errorf("fundings: unknown key %q", key)
+		}
+		if err != nil {
+			return fmt.Errorf("fundings %s: %w", key, err)
+		}
+	}
+	*f = next
+	return nil
+}
+
+// Funding is one funding settlement: Timestamp is Unix seconds, Value and Rate
+// are the venue's exact decimal strings, Direction is long or short.
+type Funding struct {
+	Timestamp int64   `json:"timestamp"`
+	Value     Decimal `json:"value"`
+	Rate      Decimal `json:"rate"`
+	Direction string  `json:"direction"`
+}
+
+// UnmarshalJSON decodes by exact key and refuses an unknown key (see
+// Fundings.UnmarshalJSON).
+func (f *Funding) UnmarshalJSON(body []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return fmt.Errorf("funding: null entry")
+	}
+	var next Funding
+	for key, raw := range fields {
+		var err error
+		switch key {
+		case "timestamp":
+			next.Timestamp, err = jsonInteger("funding", key, raw)
+		case "value":
+			err = next.Value.UnmarshalJSON(raw)
+		case "rate":
+			err = next.Rate.UnmarshalJSON(raw)
+		case "direction":
+			err = json.Unmarshal(raw, &next.Direction)
+		default:
+			return fmt.Errorf("funding: unknown key %q", key)
+		}
+		if err != nil {
+			return fmt.Errorf("funding %s: %w", key, err)
+		}
+	}
+	*f = next
+	return nil
+}
+
+func intFromJSON(kind, key string, raw json.RawMessage) (int, error) {
+	value, err := jsonInteger(kind, key, raw)
+	return int(value), err
 }
 
 // AccountLimits is the GET /api/v1/accountLimits response: the account's rate

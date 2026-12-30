@@ -27,16 +27,16 @@ criteria:
       Fundings response: Resolution and Fundings []Funding{Timestamp (Unix seconds, int64), Value
       (Decimal string), Rate (Decimal string), Direction (long|short)}; a fixture-backed test
       decodes a response of several entries.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"if fundings.Fundings[i] != want[i] {" -- pkg/lighter/rest_test.go:1038'
     evidence_level: unit
   - id: R29.2
     text: >-
       Given an invalid request, then it is refused before any request: an unknown resolution (only
       1h and 1d), a timestamp outside 0..5000000000000, a negative count_back, a start_timestamp
       after end_timestamp, or a negative market_id.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"t.Fatalf("server received %d requests, want 0", stub.count())" -- pkg/lighter/rest_test.go:1084'
     evidence_level: unit
   - id: R29.3
     text: >-
@@ -44,8 +44,8 @@ criteria:
       action quota like the other market-data reads, and a 429 is classified as rate-limited with
       the same error semantics as the other reads; the endpoint and response shape are recorded in
       S5.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"if snap.Used != wantWeight {" -- pkg/lighter/rest_test.go:1144'
     evidence_level: unit
 body: |
   ## Statement
