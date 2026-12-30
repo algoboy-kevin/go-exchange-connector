@@ -17,11 +17,11 @@ the venue's `predicted_execution_time_ms` (R23.5) and the reconnect test flake (
 - **GEC-R23 `ConfirmTimeout`** — `pkg/lighter/exchange` cuts the confirmation budget at
   `ConfirmTimeout` (5 s default) even when the venue predicted a longer execution
   (`predicted_execution_time_ms` ~20 s under testnet load), so an accepted transaction could read
-  `StatusUnknown` + `IsUncertain` while the venue still reported pending. Card: pending. Commit:
-  pending.
+  `StatusUnknown` + `IsUncertain` while the venue still reported pending. Card: `t_65debe70`
+  (R23.5). Commit: pending.
 - **GEC-R22 reconnect flake** — `TestStreamReconnectReplaysSubscriptionsAndStampsConnID`
   (`pkg/lighter/ws_test.go:558`, `ConnID after reconnect = 1, want 2`) flakes under `-race`. Card:
-  pending. Commit: pending.
+  `t_9df313c7` (R22.6). Commit: pending.
 
 ## [0.20.0] — 2026-12-30
 
