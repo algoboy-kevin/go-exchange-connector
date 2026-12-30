@@ -53,6 +53,17 @@ criteria:
     state: passed
     evidence: '"**R23.4 accepted create + cancel** — 2026-12-30 (WIB), chain 300, account 674 / `api_key_index` 5" -- docs/specs/S5-lighter-venue-contract-endpoints-integer-scaling-signed-transactions-nonce.md:141'
     evidence_level: integration
+  - id: R23.5
+    text: >-
+      Given a signed transaction the venue accepted whose predicted_execution_time_ms is longer
+      than the configured ConfirmTimeout, then the confirmation budget is at least
+      max(ConfirmTimeout, predicted_execution_time_ms) from send time, so the client keeps polling
+      to the venue's terminal result instead of returning StatusUnknown with IsUncertain while the
+      venue still reports pending; a transaction still pending at that budget is IsUncertain, and
+      a context cancellation still aborts.
+    state: passed
+    evidence: '"t.Fatalf("result = %+v, want resting: the confirmation budget must honour the 400ms prediction", res)" -- pkg/lighter/exchange/orders_test.go:1301'
+    evidence_level: unit
 body: |
   ## Statement
 
