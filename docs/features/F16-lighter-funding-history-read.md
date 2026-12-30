@@ -2,7 +2,7 @@
 id: F16
 title: "Lighter funding history read"
 layer: "venue"
-state: planned
+state: shipped
 needs: ['F13']
 optional_needs: []
 specs: ['S5']

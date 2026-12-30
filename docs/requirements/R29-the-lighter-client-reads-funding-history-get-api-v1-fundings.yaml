@@ -15,7 +15,7 @@ rationale: >-
   Tech-lead ruling 2026-12-30 (Q5).
 priority: must
 phase: "0.21.0"
-state: draft
+state: done
 features: ['F16']
 needs: []
 blocked: false
