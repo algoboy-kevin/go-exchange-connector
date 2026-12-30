@@ -61,8 +61,8 @@ criteria:
       to the venue's terminal result instead of returning StatusUnknown with IsUncertain while the
       venue still reports pending; a transaction still pending at that budget is IsUncertain, and
       a context cancellation still aborts.
-    state: not_run
-    evidence: ''
+    state: passed
+    evidence: '"t.Fatalf("result = %+v, want resting: the confirmation budget must honour the 400ms prediction", res)" -- pkg/lighter/exchange/orders_test.go:1301'
     evidence_level: unit
 body: |
   ## Statement
